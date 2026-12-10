@@ -2,8 +2,9 @@
 
 from fastapi import APIRouter, Depends
 
+from app.core.constants import RATE_LIMIT_VERIFICATION_START, RATE_LIMIT_VERIFICATION_SUBMIT
 from app.core.rate_limit import rate_limiter
-from app.core.security import get_current_user
+from app.core.security import AuthUser, get_current_user
 from app.dependencies import get_verification_service
 from app.models.schemas import (
     VerificationResultResponse,
@@ -19,10 +20,11 @@ router = APIRouter(prefix="/api/verification", tags=["verification"])
 @router.post("/start", response_model=VerificationSessionPublic, status_code=201)
 async def start_verification(
     payload: VerificationStartRequest,
-    current_user: dict = Depends(get_current_user),
+    current_user: AuthUser = Depends(get_current_user),
     service: VerificationService = Depends(get_verification_service),
 ) -> VerificationSessionPublic:
-    rate_limiter.check(f"ver_start:{current_user['sub']}", max_requests=15, window_seconds=60)
+    """Start a time-limited ownership verification session for a candidate match."""
+    rate_limiter.check(f"ver_start:{current_user['sub']}", *RATE_LIMIT_VERIFICATION_START)
     return await service.start_session(
         investigation_id=payload.investigation_id,
         found_report_id=payload.found_report_id,
@@ -33,9 +35,10 @@ async def start_verification(
 @router.get("/{session_id}", response_model=VerificationSessionPublic)
 def get_verification_session(
     session_id: str,
-    current_user: dict = Depends(get_current_user),
+    current_user: AuthUser = Depends(get_current_user),
     service: VerificationService = Depends(get_verification_service),
 ) -> VerificationSessionPublic:
+    """Retrieve public verification questions for an authorized session."""
     return service.get_session_public(session_id, current_user)
 
 
@@ -43,10 +46,11 @@ def get_verification_session(
 def submit_verification_answers(
     session_id: str,
     payload: VerificationSubmitRequest,
-    current_user: dict = Depends(get_current_user),
+    current_user: AuthUser = Depends(get_current_user),
     service: VerificationService = Depends(get_verification_service),
 ) -> VerificationResultResponse:
-    rate_limiter.check(f"ver_submit:{current_user['sub']}", max_requests=10, window_seconds=60)
+    """Submit and validate ownership verification answers for the active session."""
+    rate_limiter.check(f"ver_submit:{current_user['sub']}", *RATE_LIMIT_VERIFICATION_SUBMIT)
     return service.submit_answers(
         session_id=session_id,
         answers=[a.model_dump() for a in payload.answers],

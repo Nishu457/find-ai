@@ -13,6 +13,7 @@ from fastapi.staticfiles import StaticFiles
 from app.api import admin, auth, investigations, notifications, recovery, reports, verification
 from app.bootstrap import bootstrap_app_defaults
 from app.config import get_settings
+from app.core.exceptions import register_exception_handlers
 from app.services.database import get_db
 
 logger = logging.getLogger(__name__)
@@ -34,6 +35,7 @@ app = FastAPI(
     version="1.0.0",
     lifespan=lifespan,
 )
+register_exception_handlers(app)
 
 app.add_middleware(
     CORSMiddleware,

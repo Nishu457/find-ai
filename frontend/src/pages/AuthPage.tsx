@@ -4,6 +4,7 @@ import { useNavigate } from 'react-router-dom';
 import { AlertBanner } from '../components/AlertBanner';
 import { GoogleSignInButton } from '../components/GoogleSignInButton';
 import { useAuth } from '../context/AuthContext';
+import { getErrorMessage } from '../api/client';
 
 export const AuthPage: React.FC = () => {
   const { login, register, loginWithGoogle } = useAuth();
@@ -41,7 +42,7 @@ export const AuthPage: React.FC = () => {
           : await register(name, email, password, campusId);
       navigate(user.role === 'admin' ? '/admin' : '/dashboard');
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Authentication failed');
+      setError(getErrorMessage(err, 'Authentication failed'));
     } finally {
       setSubmitting(false);
     }

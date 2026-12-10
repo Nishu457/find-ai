@@ -4,6 +4,7 @@ import asyncio
 from collections import defaultdict
 from typing import Any, AsyncIterator, Dict, List, Optional
 
+from app.agents.base import LogCallback
 from app.agents.investigator import InvestigatorAgent
 from app.agents.location import LocationAgent
 from app.agents.matching import MatchingAgent, to_report_public
@@ -12,6 +13,13 @@ from app.agents.recovery import RecoveryAgent
 from app.agents.time_agent import TimeAgent
 from app.agents.verification import VerificationAgent
 from app.agents.visual import VisualIntelligenceAgent
+from app.core.constants import (
+    SCORE_AGENT_FALLBACK,
+    SCORE_AMBIGUOUS_CEILING,
+    SCORE_CANDIDATE_MIN,
+    SCORE_STRONG_MIN,
+    SSE_KEEPALIVE_TIMEOUT_SECONDS,
+)
 from app.core.exceptions import NotFoundError
 from app.models.schemas import (
     AgentExecutionLog,
@@ -67,7 +75,7 @@ class InvestigationOrchestrator:
                     yield f"data: {AgentExecutionLog(**log).model_dump_json()}\n\n"
             while True:
                 try:
-                    event = await asyncio.wait_for(q.get(), timeout=15.0)
+                    event = await asyncio.wait_for(q.get(), timeout=SSE_KEEPALIVE_TIMEOUT_SECONDS)
                     yield f"data: {event}\n\n"
                     if '"status":"completed"' in event and '"agent_id":"orchestrator"' in event:
                         break
@@ -85,7 +93,7 @@ class InvestigationOrchestrator:
     async def _analyze_lost_item(
         self,
         lost_report: Dict[str, Any],
-        on_log,
+        on_log: LogCallback,
     ) -> tuple[Dict[str, Any], Optional[str]]:
         """Run Investigator and Visual Intelligence agents concurrently for the lost item."""
         inv_task = self._investigator.execute({"lost_report": lost_report}, on_log=on_log)
@@ -112,7 +120,7 @@ class InvestigationOrchestrator:
         self,
         lost_report: Dict[str, Any],
         raw_candidates: List[Dict[str, Any]],
-        on_log,
+        on_log: LogCallback,
     ) -> List[CandidateMatch]:
         """Run Location & Time agents concurrently per candidate and compute hybrid scores."""
         if not raw_candidates:
@@ -130,10 +138,10 @@ class InvestigationOrchestrator:
         )
 
         scored: List[CandidateMatch] = []
-        for cand, loc_r, time_r in zip(raw_candidates, loc_results, time_results):
-            loc_score = loc_r["data"]["location_score"] if loc_r["ok"] else 30.0
+        for cand, loc_r, time_r in zip(raw_candidates, loc_results, time_results, strict=True):
+            loc_score = loc_r["data"]["location_score"] if loc_r["ok"] else SCORE_AGENT_FALLBACK
             loc_exp = loc_r["data"]["explanation"] if loc_r["ok"] else "Location agent failed."
-            time_score = time_r["data"]["time_score"] if time_r["ok"] else 30.0
+            time_score = time_r["data"]["time_score"] if time_r["ok"] else SCORE_AGENT_FALLBACK
             time_exp = time_r["data"]["explanation"] if time_r["ok"] else "Time agent failed."
 
             vis_cmp = cand["visual_comparison"]
@@ -154,11 +162,11 @@ class InvestigationOrchestrator:
 
             found_pub = to_report_public(cand["found_report"])
             matching_ev = list(vis_cmp.get("matching_attributes", []))
-            if cand["category_score"] >= 70:
+            if cand["category_score"] >= SCORE_STRONG_MIN - 5:
                 matching_ev.append(cand["category_explanation"])
-            if loc_score >= 70:
+            if loc_score >= SCORE_STRONG_MIN - 5:
                 matching_ev.append(loc_exp)
-            if time_score >= 70:
+            if time_score >= SCORE_STRONG_MIN - 5:
                 matching_ev.append(time_exp)
 
             conflicting_ev = list(vis_cmp.get("conflicting_attributes", []))
@@ -166,7 +174,7 @@ class InvestigationOrchestrator:
                 conflicting_ev.append(cand["category_explanation"])
 
             needs_info = bool(vis_cmp.get("needs_better_image")) or (
-                len(raw_candidates) > 1 and breakdown.final_score < 85.0
+                len(raw_candidates) > 1 and breakdown.final_score < SCORE_AMBIGUOUS_CEILING
             )
             scored.append(
                 CandidateMatch(
@@ -189,10 +197,10 @@ class InvestigationOrchestrator:
         inv_id: str,
         lost_report: Dict[str, Any],
         scored_candidates: List[CandidateMatch],
-        on_log,
+        on_log: LogCallback,
     ) -> List[Dict[str, Any]]:
         """Update report status, assess verification readiness, and notify matched parties."""
-        top_candidates = [c.model_dump() for c in scored_candidates if c.score_breakdown.final_score >= 55.0]
+        top_candidates = [c.model_dump() for c in scored_candidates if c.score_breakdown.final_score >= SCORE_CANDIDATE_MIN]
         notifications: List[Dict[str, Any]] = []
         if top_candidates:
             best = scored_candidates[0]
@@ -314,7 +322,7 @@ class InvestigationOrchestrator:
             ai_mode=ai_mode,
             ai_error=ai_error,
             candidates=scored_candidates,
-            agent_logs=[AgentExecutionLog(**l) for l in logs],
+            agent_logs=[AgentExecutionLog(**log_entry) for log_entry in logs],
             summary=summary,
             created_at=now,
             updated_at=inv_record["updated_at"],

@@ -78,6 +78,28 @@ def extract_deterministic_attributes(
     )
 
 
+def _compare_scalar_attribute(
+    label: str,
+    lost_val: str,
+    found_val: str,
+    weight: float,
+    unknown_note: str,
+    matching: List[str],
+    conflicting: List[str],
+    uncertain: List[str],
+) -> float:
+    """Compare one scalar attribute without penalizing missing evidence as a match."""
+    if lost_val == "unknown" or found_val == "unknown":
+        if unknown_note:
+            uncertain.append(unknown_note)
+        return 0.0
+    if lost_val.lower() == found_val.lower():
+        matching.append(f"Matching {label}: {lost_val}")
+        return weight
+    conflicting.append(f"{label.capitalize()} differs: lost '{lost_val}' vs found '{found_val}'")
+    return 0.0
+
+
 def compare_attributes_deterministic(
     lost_attrs: VisualAttributes,
     found_attrs: VisualAttributes,
@@ -86,53 +108,49 @@ def compare_attributes_deterministic(
     matching: List[str] = []
     conflicting: List[str] = []
     uncertain: List[str] = []
+
     score = 0.0
-
-    if lost_attrs.category != "unknown" and found_attrs.category != "unknown":
-        if lost_attrs.category.lower() == found_attrs.category.lower():
-            matching.append(f"Same item category: {lost_attrs.category}")
-            score += 25.0
-        else:
-            conflicting.append(f"Category mismatch: lost '{lost_attrs.category}' vs found '{found_attrs.category}'")
-
-    if lost_attrs.primary_color != "unknown" and found_attrs.primary_color != "unknown":
-        if lost_attrs.primary_color.lower() == found_attrs.primary_color.lower():
-            matching.append(f"Matching primary colour: {lost_attrs.primary_color}")
-            score += 25.0
-        else:
-            conflicting.append(
-                f"Primary colour differs: lost '{lost_attrs.primary_color}' vs found '{found_attrs.primary_color}'"
-            )
-    else:
-        uncertain.append("Primary colour cannot be confirmed on both items")
-
-    if lost_attrs.brand != "unknown" and found_attrs.brand != "unknown":
-        if lost_attrs.brand.lower() == found_attrs.brand.lower():
-            matching.append(f"Matching brand: {lost_attrs.brand}")
-            score += 15.0
-        else:
-            conflicting.append(f"Brand differs: lost '{lost_attrs.brand}' vs found '{found_attrs.brand}'")
-    else:
-        uncertain.append("Brand logo cannot be confirmed on both items")
+    score += _compare_scalar_attribute(
+        "item category", lost_attrs.category, found_attrs.category, 25.0, "", matching, conflicting, uncertain
+    )
+    score += _compare_scalar_attribute(
+        "primary colour",
+        lost_attrs.primary_color,
+        found_attrs.primary_color,
+        25.0,
+        "Primary colour cannot be confirmed on both items",
+        matching,
+        conflicting,
+        uncertain,
+    )
+    score += _compare_scalar_attribute(
+        "brand",
+        lost_attrs.brand,
+        found_attrs.brand,
+        15.0,
+        "Brand logo cannot be confirmed on both items",
+        matching,
+        conflicting,
+        uncertain,
+    )
 
     lost_feats = {f.lower() for f in (lost_attrs.visible_features + lost_attrs.distinctive_marks)}
     found_feats = {f.lower() for f in (found_attrs.visible_features + found_attrs.distinctive_marks)}
     shared_feats = sorted(lost_feats & found_feats)
-    only_lost = sorted(lost_feats - found_feats)
-    only_found = sorted(found_feats - lost_feats)
 
     for feat in shared_feats:
         matching.append(f"Shared distinctive feature: {feat}")
     if shared_feats:
         score += min(35.0, len(shared_feats) * 18.0)
 
-    for feat in only_lost:
+    # Penalize missing lost-report distinctive cues so similar-looking common items are flagged.
+    for feat in sorted(lost_feats - found_feats):
         conflicting.append(f"Lost item specifies '{feat}', not observed in found item")
         score = max(0.0, score - 12.0)
-    for feat in only_found:
+    for feat in sorted(found_feats - lost_feats):
         uncertain.append(f"Found item has '{feat}', not mentioned in lost report")
 
-    if lost_attrs.image_quality == "poor" or found_attrs.image_quality == "poor":
+    if "poor" in (lost_attrs.image_quality, found_attrs.image_quality):
         uncertain.append("One or more images have poor quality; clearer image recommended")
 
     has_any_image = lost_attrs.image_quality != "none" or found_attrs.image_quality != "none"
@@ -146,5 +164,5 @@ def compare_attributes_deterministic(
             f"and {len(uncertain)} uncertain attributes."
         ),
         comparison_source="deterministic_fallback" if has_any_image else "no_images",
-        needs_better_image=(lost_attrs.image_quality == "poor" or found_attrs.image_quality == "poor"),
+        needs_better_image=("poor" in (lost_attrs.image_quality, found_attrs.image_quality)),
     )

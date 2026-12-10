@@ -3,9 +3,11 @@
 from fastapi import APIRouter, Depends, Request
 
 from app.config import get_settings
+from app.core.constants import RATE_LIMIT_AUTH_LOGIN, RATE_LIMIT_AUTH_REGISTER
 from app.core.exceptions import ConflictError, UnauthorizedError, ValidationAppError
 from app.core.rate_limit import rate_limiter
 from app.core.security import (
+    AuthUser,
     create_access_token,
     create_sse_ticket,
     get_current_user,
@@ -21,8 +23,9 @@ router = APIRouter(prefix="/api/auth", tags=["auth"])
 
 @router.post("/register", response_model=AuthResponse, status_code=201)
 def register(payload: RegisterRequest, request: Request, db: DatabaseService = Depends(get_db)) -> AuthResponse:
+    """Register a new student account and return a signed access token."""
     client_ip = request.client.host if request.client else "unknown"
-    rate_limiter.check(f"auth_reg:{client_ip}", max_requests=20, window_seconds=60)
+    rate_limiter.check(f"auth_reg:{client_ip}", *RATE_LIMIT_AUTH_REGISTER)
 
     email = payload.email.strip().lower()
     if db.get_user_by_email(email):
@@ -57,8 +60,9 @@ def register(payload: RegisterRequest, request: Request, db: DatabaseService = D
 
 @router.post("/login", response_model=AuthResponse)
 def login(payload: LoginRequest, request: Request, db: DatabaseService = Depends(get_db)) -> AuthResponse:
+    """Verify user credentials and issue a signed access token."""
     client_ip = request.client.host if request.client else "unknown"
-    rate_limiter.check(f"auth_login:{client_ip}", max_requests=30, window_seconds=60)
+    rate_limiter.check(f"auth_login:{client_ip}", *RATE_LIMIT_AUTH_LOGIN)
 
     email = payload.email.strip().lower()
     user = db.get_user_by_email(email)
@@ -87,7 +91,7 @@ def auth_config() -> dict[str, str]:
 
 
 @router.post("/sse-ticket")
-def issue_sse_ticket(current_user: dict = Depends(get_current_user)) -> dict[str, str]:
+def issue_sse_ticket(current_user: AuthUser = Depends(get_current_user)) -> dict[str, str]:
     """Issue a short-lived 60-second ticket for EventSource SSE streams."""
     return {"ticket": create_sse_ticket(current_user)}
 
@@ -98,8 +102,9 @@ def google_signin(
     request: Request,
     db: DatabaseService = Depends(get_db),
 ) -> AuthResponse:
+    """Verify a Google Identity Services ID token and sign in or create the student account."""
     client_ip = request.client.host if request.client else "unknown"
-    rate_limiter.check(f"auth_google:{client_ip}", max_requests=30, window_seconds=60)
+    rate_limiter.check(f"auth_google:{client_ip}", *RATE_LIMIT_AUTH_LOGIN)
 
     settings = get_settings()
     client_id = settings.google_oauth_client_id.strip()
@@ -159,7 +164,8 @@ def google_signin(
 
 
 @router.get("/me", response_model=UserPublic)
-def me(current_user: dict = Depends(get_current_user), db: DatabaseService = Depends(get_db)) -> UserPublic:
+def me(current_user: AuthUser = Depends(get_current_user), db: DatabaseService = Depends(get_db)) -> UserPublic:
+    """Return the authenticated user's profile."""
     user = db.get_user_by_id(current_user["sub"])
     if not user:
         return UserPublic(

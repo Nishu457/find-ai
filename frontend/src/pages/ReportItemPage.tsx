@@ -1,8 +1,10 @@
 import React, { useState } from 'react';
-import { ImagePlus, Plus, Trash2 } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
-import { api } from '../api/client';
+import { api, getErrorMessage } from '../api/client';
 import { AlertBanner } from '../components/AlertBanner';
+import { PrivateCluesEditor, type ClueDraft } from '../components/PrivateCluesEditor';
+import { ReportImageUpload } from '../components/ReportImageUpload';
+import { ITEM_CATEGORIES } from '../constants';
 import type { Report } from '../types';
 
 export const ReportItemPage: React.FC<{ mode: 'lost' | 'found' }> = ({ mode }) => {
@@ -16,9 +18,7 @@ export const ReportItemPage: React.FC<{ mode: 'lost' | 'found' }> = ({ mode }) =
   const [imageId, setImageId] = useState<string | null>(null);
   const [imageUrl, setImageUrl] = useState<string | null>(null);
   const [uploading, setUploading] = useState(false);
-  const [clues, setClues] = useState<{ prompt_hint: string; expected_answer: string }[]>([
-    { prompt_hint: '', expected_answer: '' },
-  ]);
+  const [clues, setClues] = useState<ClueDraft[]>([{ prompt_hint: '', expected_answer: '' }]);
   const [error, setError] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
@@ -34,7 +34,7 @@ export const ReportItemPage: React.FC<{ mode: 'lost' | 'found' }> = ({ mode }) =
       setImageId(res.image_id);
       setImageUrl(res.image_url);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Image upload failed');
+      setError(getErrorMessage(err, 'Image upload failed'));
     } finally {
       setUploading(false);
     }
@@ -46,9 +46,7 @@ export const ReportItemPage: React.FC<{ mode: 'lost' | 'found' }> = ({ mode }) =
     setSubmitting(true);
     try {
       const validClues =
-        mode === 'found'
-          ? clues.filter((c) => c.prompt_hint.trim() && c.expected_answer.trim())
-          : [];
+        mode === 'found' ? clues.filter((c) => c.prompt_hint.trim() && c.expected_answer.trim()) : [];
       const created = await api.post<Report>('/api/reports', {
         report_type: mode,
         title,
@@ -68,7 +66,7 @@ export const ReportItemPage: React.FC<{ mode: 'lost' | 'found' }> = ({ mode }) =
         navigate('/dashboard');
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to submit report');
+      setError(getErrorMessage(err, 'Failed to submit report'));
     } finally {
       setSubmitting(false);
     }
@@ -114,12 +112,11 @@ export const ReportItemPage: React.FC<{ mode: 'lost' | 'found' }> = ({ mode }) =
                 onChange={(e) => setCategory(e.target.value)}
                 className="input-field"
               >
-                <option value="backpack">Backpack / Bag</option>
-                <option value="laptop">Laptop / Tablet</option>
-                <option value="wallet">Wallet / Purse</option>
-                <option value="phone">Phone / Electronics</option>
-                <option value="keys">Keys / ID Card</option>
-                <option value="other">Other</option>
+                {ITEM_CATEGORIES.map((c) => (
+                  <option key={c.value} value={c.value}>
+                    {c.label}
+                  </option>
+                ))}
               </select>
             </div>
           </div>
@@ -179,85 +176,9 @@ export const ReportItemPage: React.FC<{ mode: 'lost' | 'found' }> = ({ mode }) =
             </div>
           </div>
 
-          <div>
-            <label htmlFor="item-image" className="block text-xs font-medium text-slate-300 mb-1">
-              Item Photo (JPEG, PNG, WebP up to 5MB)
-            </label>
-            <div className="flex items-center gap-4">
-              <label
-                htmlFor="item-image"
-                className="btn-secondary cursor-pointer"
-              >
-                <ImagePlus className="h-4 w-4" aria-hidden="true" />
-                {uploading ? 'Uploading & Analyzing...' : 'Upload Image'}
-              </label>
-              <input
-                id="item-image"
-                type="file"
-                accept="image/jpeg,image/png,image/webp"
-                onChange={handleImageChange}
-                className="sr-only"
-              />
-              {imageUrl && (
-                <img src={imageUrl} alt="Uploaded preview" className="h-14 w-14 rounded-lg object-cover border border-slate-700" />
-              )}
-            </div>
-          </div>
+          <ReportImageUpload uploading={uploading} imageUrl={imageUrl} onChange={handleImageChange} />
 
-          {mode === 'found' && (
-            <div className="rounded-xl border border-violet-500/30 bg-violet-500/5 p-4 space-y-3">
-              <div className="flex items-center justify-between">
-                <h2 className="text-sm font-semibold text-violet-300">
-                  Private Ownership Clues (Hidden from Public)
-                </h2>
-                <button
-                  type="button"
-                  onClick={() => setClues([...clues, { prompt_hint: '', expected_answer: '' }])}
-                  className="text-xs text-electric-400 hover:underline inline-flex items-center gap-1"
-                >
-                  <Plus className="h-3.5 w-3.5" aria-hidden="true" /> Add Clue
-                </button>
-              </div>
-              {clues.map((c, idx) => (
-                <div key={idx} className="grid gap-2 sm:grid-cols-[1fr_1fr_auto] items-center">
-                  <input
-                    type="text"
-                    aria-label={`Clue topic ${idx + 1}`}
-                    placeholder="Clue topic (e.g. Sticker on back)"
-                    value={c.prompt_hint}
-                    onChange={(e) => {
-                      const next = [...clues];
-                      next[idx].prompt_hint = e.target.value;
-                      setClues(next);
-                    }}
-                    className="input-field"
-                  />
-                  <input
-                    type="text"
-                    aria-label={`Expected secret answer ${idx + 1}`}
-                    placeholder="Secret expected answer"
-                    value={c.expected_answer}
-                    onChange={(e) => {
-                      const next = [...clues];
-                      next[idx].expected_answer = e.target.value;
-                      setClues(next);
-                    }}
-                    className="input-field"
-                  />
-                  {clues.length > 1 && (
-                    <button
-                      type="button"
-                      aria-label="Remove clue"
-                      onClick={() => setClues(clues.filter((_, i) => i !== idx))}
-                      className="p-2 text-slate-400 hover:text-rose-400"
-                    >
-                      <Trash2 className="h-4 w-4" aria-hidden="true" />
-                    </button>
-                  )}
-                </div>
-              ))}
-            </div>
-          )}
+          {mode === 'found' && <PrivateCluesEditor clues={clues} onChange={setClues} />}
 
           <AlertBanner id="report-error" variant="error" message={error} />
 

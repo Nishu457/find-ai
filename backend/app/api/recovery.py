@@ -5,8 +5,9 @@ from typing import Optional
 from fastapi import APIRouter, Body, Depends
 
 from app.agents.orchestrator import InvestigationOrchestrator
+from app.core.constants import DEFAULT_HANDOVER_LOCATION
 from app.core.exceptions import ConflictError, ForbiddenError, NotFoundError
-from app.core.security import get_current_user, require_admin, sanitize_text
+from app.core.security import AuthUser, get_current_user, require_admin, sanitize_text
 from app.dependencies import get_orchestrator
 from app.models.schemas import (
     AdminDecisionRequest,
@@ -23,10 +24,11 @@ router = APIRouter(prefix="/api/recovery", tags=["recovery"])
 @router.post("/request", response_model=RecoveryRecordPublic, status_code=201)
 async def request_recovery(
     payload: RecoveryActionRequest,
-    current_user: dict = Depends(get_current_user),
+    current_user: AuthUser = Depends(get_current_user),
     db: DatabaseService = Depends(get_db),
     orchestrator: InvestigationOrchestrator = Depends(get_orchestrator),
 ) -> RecoveryRecordPublic:
+    """Create a recovery record once ownership verification is verified or escalated."""
     inv = db.get_investigation(payload.investigation_id)
     if not inv:
         raise NotFoundError("Investigation not found.")
@@ -57,7 +59,7 @@ async def request_recovery(
         "found_report_id": found["id"],
         "claimant_id": current_user["sub"],
         "status": initial_status,
-        "handover_location": sanitize_text(payload.handover_location or "Central Campus Security Desk", 120),
+        "handover_location": sanitize_text(payload.handover_location or DEFAULT_HANDOVER_LOCATION, 120),
         "handover_code": None,
         "admin_id": None,
         "admin_notes": sanitize_text(payload.notes or "", 500) or None,
@@ -80,9 +82,10 @@ async def request_recovery(
 
 @router.get("")
 def list_recoveries(
-    current_user: dict = Depends(get_current_user),
+    current_user: AuthUser = Depends(get_current_user),
     db: DatabaseService = Depends(get_db),
-):
+) -> dict:
+    """List recovery records for the current claimant, or all records for admins."""
     claimant_filter = None if current_user.get("role") == "admin" else current_user["sub"]
     records = db.list_recovery_records(claimant_id=claimant_filter)
     return {"items": records, "total": len(records)}
@@ -92,10 +95,11 @@ def list_recoveries(
 async def admin_decision(
     recovery_id: str,
     payload: AdminDecisionRequest,
-    admin: dict = Depends(require_admin),
+    admin: AuthUser = Depends(require_admin),
     db: DatabaseService = Depends(get_db),
     orchestrator: InvestigationOrchestrator = Depends(get_orchestrator),
 ) -> RecoveryRecordPublic:
+    """Approve or reject a verified/escalated recovery claim (admin only)."""
     rec = db.get_recovery_record(recovery_id)
     if not rec:
         raise NotFoundError("Recovery record not found.")
@@ -144,10 +148,11 @@ async def admin_decision(
 async def confirm_handover(
     recovery_id: str,
     payload: Optional[ConfirmHandoverRequest] = Body(default=None),
-    admin: dict = Depends(require_admin),
+    admin: AuthUser = Depends(require_admin),
     db: DatabaseService = Depends(get_db),
     orchestrator: InvestigationOrchestrator = Depends(get_orchestrator),
 ) -> RecoveryRecordPublic:
+    """Confirm physical handover (validating pickup code when present) and mark item RECOVERED."""
     rec = db.get_recovery_record(recovery_id)
     if not rec:
         raise NotFoundError("Recovery record not found.")

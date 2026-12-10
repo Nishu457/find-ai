@@ -6,9 +6,14 @@ from typing import Any, Dict, Optional
 from fastapi import APIRouter, BackgroundTasks, Depends, File, Query, Request, Response, UploadFile
 
 from app.agents.matching import to_report_public
+from app.core.constants import (
+    RATE_LIMIT_REPORT_CREATE,
+    RATE_LIMIT_UPLOAD,
+    REVERSE_MATCH_MAX_LOST_ITEMS,
+)
 from app.core.exceptions import NotFoundError, ValidationAppError
 from app.core.rate_limit import rate_limiter
-from app.core.security import get_current_user, sanitize_text
+from app.core.security import AuthUser, get_current_user, sanitize_text
 from app.dependencies import get_gemini_service, get_orchestrator
 from app.models.schemas import RecoveryStatus, ReportCreateRequest, ReportPublic
 from app.services.database import DatabaseService, get_db, new_id, utc_now_iso
@@ -33,7 +38,7 @@ async def _reverse_match_found_report(found_report: Dict[str, Any]) -> None:
         item
         for item in lost_items
         if item.get("status") in open_statuses and item.get("category") == found_report.get("category")
-    ][:5]
+    ][:REVERSE_MATCH_MAX_LOST_ITEMS]
     for lost in targets:
         try:
             await orchestrator.run_investigation(
@@ -48,12 +53,12 @@ async def _reverse_match_found_report(found_report: Dict[str, Any]) -> None:
 async def upload_image(
     request: Request,
     file: UploadFile = File(...),
-    current_user: dict = Depends(get_current_user),
+    current_user: AuthUser = Depends(get_current_user),
     storage: StorageService = Depends(get_storage),
     gemini: GeminiService = Depends(get_gemini_service),
 ) -> Dict[str, Any]:
     """Validate, compress, store, and extract preview visual attributes for an uploaded image."""
-    rate_limiter.check(f"upload:{current_user['sub']}", max_requests=25, window_seconds=60)
+    rate_limiter.check(f"upload:{current_user['sub']}", *RATE_LIMIT_UPLOAD)
     raw = await file.read()
     saved = storage.save_image(raw, file.content_type)
     attrs, ai_err = await gemini.analyze_item_visuals(
@@ -84,12 +89,12 @@ async def create_report(
     payload: ReportCreateRequest,
     background_tasks: BackgroundTasks,
     request: Request,
-    current_user: dict = Depends(get_current_user),
+    current_user: AuthUser = Depends(get_current_user),
     db: DatabaseService = Depends(get_db),
     gemini: GeminiService = Depends(get_gemini_service),
 ) -> ReportPublic:
     """Create a lost or found item report and trigger autonomous reverse-matching for found items."""
-    rate_limiter.check(f"report_create:{current_user['sub']}", max_requests=20, window_seconds=60)
+    rate_limiter.check(f"report_create:{current_user['sub']}", *RATE_LIMIT_REPORT_CREATE)
 
     if payload.report_type.value == "lost" and payload.private_evidence:
         raise ValidationAppError("Private ownership clues are only attached to found-item reports.")

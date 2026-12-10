@@ -1,8 +1,10 @@
 import React, { useEffect, useState } from 'react';
-import { Bot, Eye, KeyRound, RefreshCw } from 'lucide-react';
-import { Link, useParams } from 'react-router-dom';
-import { api } from '../api/client';
+import { Bot, RefreshCw } from 'lucide-react';
+import { useParams } from 'react-router-dom';
+import { api, getErrorMessage } from '../api/client';
 import { AgentTimeline } from '../components/AgentTimeline';
+import { AlertBanner } from '../components/AlertBanner';
+import { CandidateMatchCard } from '../components/CandidateMatchCard';
 import type { AgentExecutionLog, Investigation } from '../types';
 
 export const InvestigationRoomPage: React.FC = () => {
@@ -12,22 +14,18 @@ export const InvestigationRoomPage: React.FC = () => {
   const [retrying, setRetrying] = useState(false);
   const [error, setError] = useState('');
 
-  const loadInvestigation = async () => {
-    if (!id) return;
-    try {
-      const data = await api.get<Investigation>(`/api/investigations/${id}`);
-      setInv(data);
-      setLiveLogs(data.agent_logs);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to load investigation');
-    }
-  };
-
   useEffect(() => {
-    loadInvestigation();
+    if (!id) return;
+    api
+      .get<Investigation>(`/api/investigations/${id}`)
+      .then((data) => {
+        setInv(data);
+        setLiveLogs(data.agent_logs);
+      })
+      .catch((err) => setError(getErrorMessage(err, 'Failed to load investigation')));
   }, [id]);
 
-  // Subscribe to SSE for real-time backend agent events using a short-lived ticket
+  // Subscribe to SSE using a short-lived ticket so long-lived JWTs never appear in URLs.
   useEffect(() => {
     if (!id) return;
     let source: EventSource | null = null;
@@ -48,12 +46,12 @@ export const InvestigationRoomPage: React.FC = () => {
               return exists ? prev : [...prev, parsed];
             });
           } catch {
-            // ignore keepalive
+            // Ignore SSE keepalive frames.
           }
         };
       })
       .catch(() => {
-        // fallback silently if SSE ticket fails
+        // Initial GET already populates historical agent logs.
       });
 
     return () => {
@@ -70,7 +68,7 @@ export const InvestigationRoomPage: React.FC = () => {
       setInv(updated);
       setLiveLogs(updated.agent_logs);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Retry failed');
+      setError(getErrorMessage(err, 'Retry failed'));
     } finally {
       setRetrying(false);
     }
@@ -89,18 +87,14 @@ export const InvestigationRoomPage: React.FC = () => {
           </p>
         </div>
         {inv && (
-          <button type="button" onClick={handleRetry} disabled={retrying} className="btn-secondary">
+          <button type="button" onClick={handleRetry} disabled={retrying} aria-busy={retrying} className="btn-secondary">
             <RefreshCw className={`h-4 w-4 ${retrying ? 'animate-spin' : ''}`} aria-hidden="true" />
             Re-run Investigation
           </button>
         )}
       </div>
 
-      {error && (
-        <div role="alert" className="rounded-xl border border-rose-500/40 bg-rose-500/10 p-4 text-sm text-rose-200">
-          {error}
-        </div>
-      )}
+      <AlertBanner variant="error" message={error} />
 
       {inv && (
         <>
@@ -118,75 +112,27 @@ export const InvestigationRoomPage: React.FC = () => {
           </section>
 
           {inv.ai_error && (
-            <div role="status" className="rounded-xl border border-amber-500/40 bg-amber-500/10 p-4 text-xs text-amber-200">
-              {inv.ai_error} Deterministic matching and agent orchestration remain fully operational.
-            </div>
+            <AlertBanner
+              variant="warning"
+              message={`${inv.ai_error} Deterministic matching and agent orchestration remain fully operational.`}
+            />
           )}
 
           <div className="grid gap-6 lg:grid-cols-12">
             <section className="lg:col-span-7 space-y-4">
-              <h2 className="text-lg font-bold text-white">
-                Candidate Matches ({inv.candidates.length})
-              </h2>
+              <h2 className="text-lg font-bold text-white">Candidate Matches ({inv.candidates.length})</h2>
               {inv.candidates.length === 0 ? (
                 <div className="glass-card p-6 text-sm text-slate-400">
                   No found items matched yet. You will be notified automatically when a new found report matches.
                 </div>
               ) : (
                 inv.candidates.map((cand, idx) => (
-                  <article key={cand.found_report_id} className="glass-card p-5 space-y-4">
-                    <div className="flex flex-wrap items-start justify-between gap-3">
-                      <div>
-                        <span className="text-[11px] font-semibold uppercase tracking-wider text-violet-400">
-                          Rank #{idx + 1}
-                        </span>
-                        <h3 className="text-base font-bold text-white">{cand.found_report.title}</h3>
-                        <p className="text-xs text-slate-400">
-                          {cand.found_report.location_name} • {new Date(cand.found_report.occurred_at).toLocaleString()}
-                        </p>
-                      </div>
-                      <div className="text-right">
-                        <div className="text-2xl font-extrabold text-electric-400">
-                          {cand.score_breakdown.final_score}%
-                        </div>
-                        <div className="text-xs font-medium text-slate-200">
-                          {cand.score_breakdown.classification}
-                        </div>
-                      </div>
-                    </div>
-
-                    <div className="space-y-1.5 text-xs">
-                      {Object.entries(cand.score_breakdown.explanations).map(([k, v]) => (
-                        <div key={k} className="flex gap-2 text-slate-300">
-                          <span className="w-20 shrink-0 font-semibold uppercase text-slate-400">{k}:</span>
-                          <span>{v}</span>
-                        </div>
-                      ))}
-                    </div>
-
-                    {cand.conflicting_evidence.length > 0 && (
-                      <div className="rounded-xl border border-rose-500/30 bg-rose-500/10 p-3 text-xs text-rose-200">
-                        <strong>Conflicting Evidence:</strong> {cand.conflicting_evidence.join(' • ')}
-                      </div>
-                    )}
-
-                    {cand.requires_additional_info && (
-                      <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-200">
-                        Multiple or ambiguous candidates detected. Complete visual comparison and ownership verification to confirm.
-                      </div>
-                    )}
-
-                    <div className="flex flex-wrap gap-2.5 pt-1">
-                      <Link to={`/compare/${inv.id}/${cand.found_report_id}`} className="btn-secondary text-xs">
-                        <Eye className="h-3.5 w-3.5" aria-hidden="true" />
-                        Visual Comparison Room
-                      </Link>
-                      <Link to={`/verify/${inv.id}/${cand.found_report_id}`} className="btn-primary text-xs">
-                        <KeyRound className="h-3.5 w-3.5" aria-hidden="true" />
-                        Start Ownership Verification
-                      </Link>
-                    </div>
-                  </article>
+                  <CandidateMatchCard
+                    key={cand.found_report_id}
+                    investigationId={inv.id}
+                    candidate={cand}
+                    rank={idx + 1}
+                  />
                 ))
               )}
             </section>

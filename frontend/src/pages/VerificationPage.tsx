@@ -1,7 +1,9 @@
 import React, { useEffect, useState } from 'react';
 import { CheckCircle2, Lock, ShieldAlert } from 'lucide-react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { api } from '../api/client';
+import { api, getErrorMessage } from '../api/client';
+import { AlertBanner } from '../components/AlertBanner';
+import { DEFAULT_HANDOVER_LOCATION } from '../constants';
 import type { VerificationSession } from '../types';
 
 export const VerificationPage: React.FC = () => {
@@ -23,7 +25,7 @@ export const VerificationPage: React.FC = () => {
         found_report_id: candidateId,
       })
       .then((s) => setSession(s))
-      .catch((err) => setError(err instanceof Error ? err.message : 'Unable to start verification'))
+      .catch((err) => setError(getErrorMessage(err, 'Unable to start verification')))
       .finally(() => setLoading(false));
   }, [investigationId, candidateId]);
 
@@ -49,11 +51,11 @@ export const VerificationPage: React.FC = () => {
         await api.post('/api/recovery/request', {
           investigation_id: investigationId,
           found_report_id: candidateId,
-          handover_location: 'Central Campus Security Desk',
+          handover_location: DEFAULT_HANDOVER_LOCATION,
         });
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Verification submission failed');
+      setError(getErrorMessage(err, 'Verification submission failed'));
     } finally {
       setSubmitting(false);
     }
@@ -77,9 +79,7 @@ export const VerificationPage: React.FC = () => {
         {loading ? (
           <p className="text-sm text-slate-400">Generating secure verification session...</p>
         ) : error ? (
-          <div role="alert" className="rounded-xl border border-rose-500/40 bg-rose-500/10 p-4 text-sm text-rose-200">
-            {error}
-          </div>
+          <AlertBanner variant="error" message={error} />
         ) : session ? (
           <>
             <div className="flex items-center justify-between text-xs text-slate-400 border-b border-slate-800 pb-3">

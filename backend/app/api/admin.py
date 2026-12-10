@@ -5,7 +5,7 @@ from typing import Any, Dict
 
 from fastapi import APIRouter, Depends
 
-from app.core.security import require_admin, sanitize_text
+from app.core.security import AuthUser, require_admin, sanitize_text
 from app.models.schemas import CampusLocationCreate
 from app.services.database import DatabaseService, get_db, new_id
 
@@ -14,7 +14,7 @@ router = APIRouter(prefix="/api/admin", tags=["admin"])
 
 @router.get("/overview")
 def admin_overview(
-    admin: dict = Depends(require_admin),
+    _admin: AuthUser = Depends(require_admin),
     db: DatabaseService = Depends(get_db),
 ) -> Dict[str, Any]:
     """Return campus-wide Lost & Found metrics and suspicious submission alerts."""
@@ -50,7 +50,7 @@ def admin_overview(
 
 @router.get("/audit-logs")
 def get_audit_logs(
-    admin: dict = Depends(require_admin),
+    _admin: AuthUser = Depends(require_admin),
     db: DatabaseService = Depends(get_db),
 ) -> Dict[str, Any]:
     """Return recent security and recovery audit trail entries."""
@@ -66,7 +66,7 @@ def list_locations(db: DatabaseService = Depends(get_db)) -> Dict[str, Any]:
 @router.post("/locations", status_code=201)
 def add_location(
     payload: CampusLocationCreate,
-    admin: dict = Depends(require_admin),
+    admin: AuthUser = Depends(require_admin),
     db: DatabaseService = Depends(get_db),
 ) -> Dict[str, Any]:
     """Create a campus location or designated handover desk."""

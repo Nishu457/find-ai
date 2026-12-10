@@ -2,10 +2,11 @@ import React, { useEffect, useState } from 'react';
 import { Shield } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { Bar, BarChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
-import { api } from '../api/client';
+import { api, getErrorMessage } from '../api/client';
 import { AdminAuditLocationsPanel } from '../components/AdminAuditLocationsPanel';
 import { AlertBanner } from '../components/AlertBanner';
 import { RecoveryQueuePanel } from '../components/RecoveryQueuePanel';
+import { DEFAULT_CAMPUS_COORDS, DEFAULT_HANDOVER_LOCATION } from '../constants';
 import type { Investigation, RecoveryRecord, Report } from '../types';
 
 interface AdminOverview {
@@ -50,7 +51,7 @@ export const AdminDashboardPage: React.FC = () => {
       setAuditLogs(aud.items);
       setLocations(locs.items);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to load admin console');
+      setError(getErrorMessage(err, 'Failed to load admin console'));
     }
   };
 
@@ -62,11 +63,11 @@ export const AdminDashboardPage: React.FC = () => {
     try {
       await api.post(`/api/recovery/${recoveryId}/admin-decision`, {
         decision,
-        handover_location: 'Central Campus Security Desk',
+        handover_location: DEFAULT_HANDOVER_LOCATION,
       });
       await loadAll();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Decision failed');
+      setError(getErrorMessage(err, 'Decision failed'));
     }
   };
 
@@ -78,7 +79,7 @@ export const AdminDashboardPage: React.FC = () => {
       );
       await loadAll();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Handover confirmation failed');
+      setError(getErrorMessage(err, 'Handover confirmation failed'));
     }
   };
 
@@ -86,8 +87,8 @@ export const AdminDashboardPage: React.FC = () => {
     await api.post('/api/admin/locations', {
       name,
       zone,
-      latitude: 12.9716,
-      longitude: 77.5946,
+      latitude: DEFAULT_CAMPUS_COORDS.latitude,
+      longitude: DEFAULT_CAMPUS_COORDS.longitude,
       handover_desk: true,
     });
     await loadAll();

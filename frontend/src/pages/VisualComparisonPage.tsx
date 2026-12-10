@@ -1,7 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import { ArrowLeft, KeyRound } from 'lucide-react';
 import { Link, useParams } from 'react-router-dom';
-import { api } from '../api/client';
+import { api, getErrorMessage } from '../api/client';
+import { AlertBanner } from '../components/AlertBanner';
 import { VisualComparisonCard } from '../components/VisualComparisonCard';
 import type { Investigation } from '../types';
 
@@ -15,7 +16,7 @@ export const VisualComparisonPage: React.FC = () => {
     api
       .get<Investigation>(`/api/investigations/${investigationId}`)
       .then(setInv)
-      .catch((err) => setError(err instanceof Error ? err.message : 'Failed to load visual comparison'));
+      .catch((err) => setError(getErrorMessage(err, 'Failed to load visual comparison')));
   }, [investigationId]);
 
   const candidate = inv?.candidates.find((c) => c.found_report_id === candidateId);
@@ -40,11 +41,7 @@ export const VisualComparisonPage: React.FC = () => {
         )}
       </div>
 
-      {error && (
-        <div role="alert" className="rounded-xl border border-rose-500/40 bg-rose-500/10 p-4 text-sm text-rose-200">
-          {error}
-        </div>
-      )}
+      <AlertBanner variant="error" message={error} />
 
       {inv && candidate ? (
         <>

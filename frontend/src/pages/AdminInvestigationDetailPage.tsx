@@ -1,8 +1,9 @@
 import React, { useEffect, useState } from 'react';
 import { ArrowLeft } from 'lucide-react';
 import { Link, useParams } from 'react-router-dom';
-import { api } from '../api/client';
+import { api, getErrorMessage } from '../api/client';
 import { AgentTimeline } from '../components/AgentTimeline';
+import { AlertBanner } from '../components/AlertBanner';
 import { StatusBadge } from '../components/StatusBadge';
 import { VisualComparisonCard } from '../components/VisualComparisonCard';
 import type { Investigation } from '../types';
@@ -17,7 +18,7 @@ export const AdminInvestigationDetailPage: React.FC = () => {
     api
       .get<Investigation>(`/api/investigations/${id}`)
       .then(setInv)
-      .catch((err) => setError(err instanceof Error ? err.message : 'Failed to load detail'));
+      .catch((err) => setError(getErrorMessage(err, 'Failed to load detail')));
   }, [id]);
 
   return (
@@ -26,11 +27,7 @@ export const AdminInvestigationDetailPage: React.FC = () => {
         <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" /> Back to Admin Dashboard
       </Link>
 
-      {error && (
-        <div role="alert" className="rounded-xl border border-rose-500/40 bg-rose-500/10 p-4 text-sm text-rose-200">
-          {error}
-        </div>
-      )}
+      <AlertBanner variant="error" message={error} />
 
       {inv && (
         <>

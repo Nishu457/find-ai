@@ -3,9 +3,15 @@
 import math
 import re
 from datetime import datetime
-from typing import Any, Dict, List, Set, Tuple
+from typing import Any, Dict, Set, Tuple
 
 from app.config import get_settings
+from app.core.constants import (
+    SCORE_AGENT_FALLBACK,
+    SCORE_CANDIDATE_MIN,
+    SCORE_STRONG_MIN,
+    SCORE_VERY_STRONG_MIN,
+)
 from app.models.schemas import ScoreBreakdown
 
 _STOPWORDS = {
@@ -89,7 +95,7 @@ def compute_time_score(lost_iso: str, found_iso: str) -> Tuple[float, str]:
         t_lost = datetime.fromisoformat(lost_iso.replace("Z", "+00:00"))
         t_found = datetime.fromisoformat(found_iso.replace("Z", "+00:00"))
     except ValueError:
-        return 30.0, "Timestamp format could not be parsed cleanly."
+        return SCORE_AGENT_FALLBACK, "Timestamp format could not be parsed cleanly."
 
     diff_hours = (t_found - t_lost).total_seconds() / 3600.0
     if diff_hours < -2.0:
@@ -107,11 +113,12 @@ def compute_time_score(lost_iso: str, found_iso: str) -> Tuple[float, str]:
 
 
 def classify_score(score: float) -> str:
-    if score >= 90.0:
+    """Map a 0-100 hybrid match score to a human-readable candidate tier."""
+    if score >= SCORE_VERY_STRONG_MIN:
         return "Very strong candidate"
-    if score >= 75.0:
+    if score >= SCORE_STRONG_MIN:
         return "Strong candidate"
-    if score >= 55.0:
+    if score >= SCORE_CANDIDATE_MIN:
         return "Possible candidate"
     return "Low relevance"
 

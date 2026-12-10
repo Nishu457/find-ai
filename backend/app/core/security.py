@@ -4,16 +4,27 @@ import html
 import logging
 import re
 from datetime import datetime, timedelta, timezone
-from typing import Any, Dict, Optional
+from typing import Optional, TypedDict
 
 import bcrypt
 import jwt
 from fastapi import Depends, Header, Request
 
 from app.config import get_settings
+from app.core.constants import SSE_TICKET_TTL_SECONDS
 from app.core.exceptions import ForbiddenError, UnauthorizedError
 
 logger = logging.getLogger(__name__)
+
+
+class AuthUser(TypedDict, total=False):
+    """Authenticated user claims extracted from Firebase or local JWT tokens."""
+
+    sub: str
+    email: str
+    role: str
+    name: str
+    auth_provider: str
 
 # Patterns commonly used in prompt injection attempts
 _PROMPT_INJECTION_PATTERNS = [
@@ -77,8 +88,8 @@ def create_access_token(user_id: str, email: str, role: str, name: str) -> str:
     return jwt.encode(payload, settings.findr_jwt_secret, algorithm=settings.findr_jwt_algorithm)
 
 
-def create_sse_ticket(user: Dict[str, Any]) -> str:
-    """Issue a short-lived (60s) scoped token for EventSource streams so full JWTs stay out of URLs."""
+def create_sse_ticket(user: AuthUser) -> str:
+    """Issue a short-lived scoped token for EventSource streams so full JWTs stay out of URLs."""
     settings = get_settings()
     now = datetime.now(timezone.utc)
     payload = {
@@ -88,12 +99,12 @@ def create_sse_ticket(user: Dict[str, Any]) -> str:
         "name": user.get("name", "User"),
         "purpose": "sse",
         "iat": int(now.timestamp()),
-        "exp": int((now + timedelta(seconds=60)).timestamp()),
+        "exp": int((now + timedelta(seconds=SSE_TICKET_TTL_SECONDS)).timestamp()),
     }
     return jwt.encode(payload, settings.findr_jwt_secret, algorithm=settings.findr_jwt_algorithm)
 
 
-def decode_token(token: str) -> Dict[str, Any]:
+def decode_token(token: str) -> AuthUser:
     settings = get_settings()
     # Try Firebase ID token verification first when Firebase is configured
     fb_auth = _get_firebase_auth()
@@ -127,12 +138,13 @@ def decode_token(token: str) -> Dict[str, Any]:
 def get_current_user(
     request: Request,
     authorization: Optional[str] = Header(default=None),
-) -> Dict[str, Any]:
+) -> AuthUser:
+    """Authenticate Bearer JWT header or scoped SSE query ticket."""
     token: Optional[str] = None
     if authorization and authorization.lower().startswith("bearer "):
         token = authorization.split(" ", 1)[1].strip()
     elif "token" in request.query_params:
-        # Allowed for EventSource (SSE) where custom headers aren't supported natively
+        # EventSource cannot send custom Authorization headers, so SSE endpoints accept short-lived tickets.
         token = request.query_params.get("token", "").strip()
 
     if not token:
@@ -140,7 +152,8 @@ def get_current_user(
     return decode_token(token)
 
 
-def require_admin(user: Dict[str, Any] = Depends(get_current_user)) -> Dict[str, Any]:
+def require_admin(user: AuthUser = Depends(get_current_user)) -> AuthUser:
+    """Enforce server-side administrator role authorization."""
     if user.get("role") != "admin":
         raise ForbiddenError("Administrator privileges required for this action.")
     return user

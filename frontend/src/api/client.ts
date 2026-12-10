@@ -31,6 +31,10 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
   return res.json() as Promise<T>;
 }
 
+export function getErrorMessage(err: unknown, fallback = 'Unexpected error'): string {
+  return err instanceof Error ? err.message : fallback;
+}
+
 export const api = {
   get: <T>(path: string) => request<T>(path),
   post: <T>(path: string, body?: unknown) =>

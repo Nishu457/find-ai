@@ -515,8 +515,9 @@ def test_scenario_d_gemini_unavailable_graceful_fallback(client: TestClient, mon
 
 
 def test_google_oauth_signin_and_account_creation(client: TestClient, monkeypatch):
-    from app.config import get_settings
     from google.oauth2 import id_token
+
+    from app.config import get_settings
 
     settings = get_settings()
     monkeypatch.setattr(settings, "google_oauth_client_id", "test-google-client-id.apps.googleusercontent.com")

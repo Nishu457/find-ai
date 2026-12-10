@@ -1,8 +1,8 @@
 import React, { useEffect, useState } from 'react';
-import { Eye, KeyRound, Search, Sparkles } from 'lucide-react';
+import { Eye, KeyRound, Sparkles } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { api } from '../api/client';
-import { StatusBadge } from '../components/StatusBadge';
+import { FoundItemsBrowser } from '../components/FoundItemsBrowser';
 import type { Investigation, Report } from '../types';
 
 export const MatchDiscoveryPage: React.FC = () => {
@@ -107,17 +107,11 @@ export const MatchDiscoveryPage: React.FC = () => {
                           )}
 
                           <div className="flex flex-wrap gap-2 pt-1">
-                            <Link
-                              to={`/compare/${inv.id}/${cand.found_report_id}`}
-                              className="btn-secondary flex-1 text-xs"
-                            >
+                            <Link to={`/compare/${inv.id}/${cand.found_report_id}`} className="btn-secondary flex-1 text-xs">
                               <Eye className="h-3.5 w-3.5" aria-hidden="true" />
                               Compare Visuals
                             </Link>
-                            <Link
-                              to={`/verify/${inv.id}/${cand.found_report_id}`}
-                              className="btn-primary flex-1 text-xs"
-                            >
+                            <Link to={`/verify/${inv.id}/${cand.found_report_id}`} className="btn-primary flex-1 text-xs">
                               <KeyRound className="h-3.5 w-3.5" aria-hidden="true" />
                               Verify Ownership
                             </Link>
@@ -131,72 +125,14 @@ export const MatchDiscoveryPage: React.FC = () => {
             </div>
           )}
 
-          <section className="glass-card p-6 space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div>
-                <h2 className="text-lg font-bold text-white flex items-center gap-2">
-                  <Search className="h-4 w-4 text-[#D4F53C]" aria-hidden="true" />
-                  Browse Campus Found Items
-                </h2>
-                <p className="text-xs text-slate-400">
-                  Search public found reports across campus (private ownership clues remain hidden).
-                </p>
-              </div>
-              <form onSubmit={handleSearch} className="flex flex-wrap gap-2">
-                <label htmlFor="found-search-q" className="sr-only">
-                  Search found items
-                </label>
-                <input
-                  id="found-search-q"
-                  type="search"
-                  placeholder="Search keyword or location..."
-                  value={query}
-                  onChange={(e) => setQuery(e.target.value)}
-                  className="input-field w-48 py-1.5 text-xs"
-                />
-                <label htmlFor="found-search-cat" className="sr-only">
-                  Filter by category
-                </label>
-                <select
-                  id="found-search-cat"
-                  value={category}
-                  onChange={(e) => setCategory(e.target.value)}
-                  className="input-field w-36 py-1.5 text-xs"
-                >
-                  <option value="">All Categories</option>
-                  <option value="backpack">Backpack</option>
-                  <option value="laptop">Laptop</option>
-                  <option value="wallet">Wallet</option>
-                  <option value="phone">Phone</option>
-                  <option value="keys">Keys</option>
-                  <option value="other">Other</option>
-                </select>
-                <button type="submit" className="btn-secondary py-1.5 text-xs">
-                  Filter
-                </button>
-              </form>
-            </div>
-
-            {foundItems.length === 0 ? (
-              <p className="text-xs text-slate-400">No found items match the current filter.</p>
-            ) : (
-              <div className="grid gap-3 md:grid-cols-3">
-                {foundItems.map((item) => (
-                  <article key={item.id} className="rounded-xl border border-slate-800 bg-navy-950/70 p-4 space-y-2">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-[11px] font-semibold uppercase text-electric-400">{item.category}</span>
-                      <StatusBadge status={item.status} />
-                    </div>
-                    <h3 className="text-sm font-semibold text-white">{item.title}</h3>
-                    <p className="text-xs text-slate-300 line-clamp-2">{item.description}</p>
-                    <p className="text-[11px] text-slate-400">
-                      {item.location_name} {item.campus_zone ? `(${item.campus_zone})` : ''}
-                    </p>
-                  </article>
-                ))}
-              </div>
-            )}
-          </section>
+          <FoundItemsBrowser
+            items={foundItems}
+            query={query}
+            category={category}
+            onQueryChange={setQuery}
+            onCategoryChange={setCategory}
+            onSearch={handleSearch}
+          />
         </>
       )}
     </main>

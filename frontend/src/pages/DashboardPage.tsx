@@ -1,7 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import { Bot, FilePlus2, PackageCheck, Play, Search } from 'lucide-react';
 import { Link, useNavigate } from 'react-router-dom';
-import { api } from '../api/client';
+import { api, getErrorMessage } from '../api/client';
+import { AlertBanner } from '../components/AlertBanner';
 import { StatusBadge } from '../components/StatusBadge';
 import { useAuth } from '../context/AuthContext';
 import type { Investigation, Report } from '../types';
@@ -23,7 +24,7 @@ export const DashboardPage: React.FC = () => {
       setReports(repRes.items);
       setInvestigations(invRes.items);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to load dashboard');
+      setError(getErrorMessage(err, 'Failed to load dashboard'));
     }
   };
 
@@ -38,7 +39,7 @@ export const DashboardPage: React.FC = () => {
       const inv = await api.post<Investigation>(`/api/investigations/run/${lostReportId}`);
       navigate(`/investigations/${inv.id}`);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to run investigation');
+      setError(getErrorMessage(err, 'Failed to run investigation'));
     } finally {
       setRunningId(null);
     }
@@ -68,11 +69,7 @@ export const DashboardPage: React.FC = () => {
         </div>
       </div>
 
-      {error && (
-        <div role="alert" className="rounded-xl border border-rose-500/40 bg-rose-500/10 p-3 text-sm text-rose-200">
-          {error}
-        </div>
-      )}
+      <AlertBanner variant="error" message={error} />
 
       <div className="grid gap-4 sm:grid-cols-3">
         <div className="glass-card p-5">

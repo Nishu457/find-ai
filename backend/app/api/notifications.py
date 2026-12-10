@@ -5,7 +5,7 @@ from typing import Any, Dict
 from fastapi import APIRouter, Depends
 
 from app.core.exceptions import NotFoundError
-from app.core.security import get_current_user
+from app.core.security import AuthUser, get_current_user
 from app.services.database import DatabaseService, get_db
 
 router = APIRouter(prefix="/api/notifications", tags=["notifications"])
@@ -13,7 +13,7 @@ router = APIRouter(prefix="/api/notifications", tags=["notifications"])
 
 @router.get("")
 def list_my_notifications(
-    current_user: dict = Depends(get_current_user),
+    current_user: AuthUser = Depends(get_current_user),
     db: DatabaseService = Depends(get_db),
 ) -> Dict[str, Any]:
     """List notifications and unread count for the authenticated user."""
@@ -25,7 +25,7 @@ def list_my_notifications(
 @router.post("/{notification_id}/read")
 def mark_read(
     notification_id: str,
-    current_user: dict = Depends(get_current_user),
+    current_user: AuthUser = Depends(get_current_user),
     db: DatabaseService = Depends(get_db),
 ) -> Dict[str, bool]:
     """Mark a notification belonging to the current user as read."""
