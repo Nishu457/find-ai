@@ -54,7 +54,7 @@ app.include_router(recovery.router)
 app.include_router(admin.router)
 
 
-@app.get("/api/health")
+@app.api_route("/api/health", methods=["GET", "HEAD"])
 def health() -> Dict[str, object]:
     """Return service health and active Google service/database mode."""
     db = get_db()
@@ -74,9 +74,12 @@ if _DIST_DIR.exists():
     if _assets_dir.exists():
         app.mount("/assets", StaticFiles(directory=str(_assets_dir)), name="spa-assets")
 
-    @app.get("/{full_path:path}", include_in_schema=False)
-    def serve_spa(full_path: str):
-        candidate = _DIST_DIR / full_path
-        if full_path and candidate.is_file():
+    _dist_root = _DIST_DIR.resolve()
+
+    @app.api_route("/{full_path:path}", methods=["GET", "HEAD"], include_in_schema=False)
+    def serve_spa(full_path: str) -> FileResponse:
+        """Serve static SPA files safely with index.html fallback for client routes."""
+        candidate = (_dist_root / full_path).resolve()
+        if full_path and candidate.is_relative_to(_dist_root) and candidate.is_file():
             return FileResponse(candidate)
-        return FileResponse(_DIST_DIR / "index.html")
+        return FileResponse(_dist_root / "index.html")

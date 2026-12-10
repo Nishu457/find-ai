@@ -156,6 +156,7 @@ def _make_jpeg_bytes(color=(30, 80, 200), size=(400, 300)) -> bytes:
 def test_health_and_seed(client: TestClient):
     res = client.get("/api/health")
     assert res.status_code == 200
+    assert client.head("/api/health").status_code == 200
     data = res.json()
     assert data["status"] == "ok"
     assert data["database_mode"] in ("sqlite", "firestore")
