@@ -10,14 +10,14 @@ from fastapi.staticfiles import StaticFiles
 
 from app.api import admin, auth, investigations, notifications, recovery, reports, verification
 from app.config import get_settings
-from app.seed_demo import seed_demo_data
+from app.seed_demo import bootstrap_app_defaults
 from app.services.database import get_db
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     db = get_db()
-    seed_demo_data(db)
+    bootstrap_app_defaults(db)
     yield
 
 

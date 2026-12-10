@@ -34,6 +34,11 @@ class Settings(BaseSettings):
     google_application_credentials: str = ""
     firebase_service_account_json: str = ""
 
+    # Optional bootstrap administrator (configured via env vars, never hardcoded)
+    admin_email: str = ""
+    admin_password: str = ""
+    admin_name: str = "Campus Security Admin"
+
     # Matching engine weights
     weight_visual: float = 0.30
     weight_description: float = 0.25

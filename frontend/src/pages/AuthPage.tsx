@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { KeyRound, Shield, UserPlus } from 'lucide-react';
+import { KeyRound, UserPlus } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 
@@ -26,19 +26,6 @@ export const AuthPage: React.FC = () => {
       navigate(user.role === 'admin' ? '/admin' : '/dashboard');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Authentication failed');
-    } finally {
-      setSubmitting(false);
-    }
-  };
-
-  const quickLogin = async (demoEmail: string, demoPass: string) => {
-    setError('');
-    setSubmitting(true);
-    try {
-      const user = await login(demoEmail, demoPass);
-      navigate(user.role === 'admin' ? '/admin' : '/dashboard');
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Demo login failed');
     } finally {
       setSubmitting(false);
     }
@@ -157,42 +144,6 @@ export const AuthPage: React.FC = () => {
             )}
           </button>
         </form>
-
-        <div className="border-t border-slate-800 pt-4 space-y-2.5">
-          <p className="text-xs font-medium text-slate-400">Quick Demo Access (Seeded Accounts):</p>
-          <div className="grid gap-2">
-            <button
-              type="button"
-              disabled={submitting}
-              onClick={() => quickLogin('student@campus.edu', 'StudentPass123!')}
-              className="btn-secondary w-full justify-between text-xs"
-            >
-              <span>Student (Lost Reporter — Aarav)</span>
-              <span className="text-electric-400">student@campus.edu</span>
-            </button>
-            <button
-              type="button"
-              disabled={submitting}
-              onClick={() => quickLogin('finder@campus.edu', 'FinderPass123!')}
-              className="btn-secondary w-full justify-between text-xs"
-            >
-              <span>Student (Found Reporter — Maya)</span>
-              <span className="text-violet-400">finder@campus.edu</span>
-            </button>
-            <button
-              type="button"
-              disabled={submitting}
-              onClick={() => quickLogin('admin@campus.edu', 'AdminPass123!')}
-              className="btn-secondary w-full justify-between text-xs"
-            >
-              <span className="inline-flex items-center gap-1.5">
-                <Shield className="h-3.5 w-3.5 text-violet-400" aria-hidden="true" />
-                Campus Security Admin
-              </span>
-              <span className="text-emerald-400">admin@campus.edu</span>
-            </button>
-          </div>
-        </div>
       </div>
     </main>
   );

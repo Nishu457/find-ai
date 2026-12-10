@@ -27,9 +27,6 @@ export const LandingPage: React.FC = () => {
               Launch Investigation Console
               <ArrowRight className="h-4 w-4" aria-hidden="true" />
             </Link>
-            <Link to="/auth?demo=1" className="btn-secondary text-base px-6 py-3">
-              Try Demo Accounts
-            </Link>
           </div>
         </div>
       </section>
@@ -74,7 +71,7 @@ export const LandingPage: React.FC = () => {
             Built for Real Campus Workflows
           </h2>
           <p className="text-sm text-slate-300">
-            Includes pre-seeded Scenarios A (Backpack match), B (False wallet match prevention), and C (Multi-laptop disambiguation).
+            Register an account, submit lost or found reports with photos, verify ownership clues, and track administrator-approved recovery.
           </p>
         </div>
         <Link to="/auth" className="btn-primary shrink-0">
