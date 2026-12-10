@@ -35,7 +35,7 @@ export const Navbar: React.FC = () => {
     <header className="sticky top-0 z-40 border-b border-slate-800/80 bg-navy-950/90 backdrop-blur-md">
       <nav aria-label="Main navigation" className="mx-auto flex max-w-7xl items-center justify-between px-4 py-3 sm:px-6">
         <Link to="/" className="flex items-center gap-2.5 text-white">
-          <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-electric-500 to-violet-600 shadow-lg shadow-electric-500/25">
+          <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-[#0B1A5C] via-[#2F5BFF] to-[#D4F53C] shadow-lg shadow-[#2F5BFF]/30">
             <Sparkles className="h-5 w-5 text-white" aria-hidden="true" />
           </div>
           <div>
@@ -56,7 +56,7 @@ export const Navbar: React.FC = () => {
             {user.role === 'admin' && (
               <Link
                 to="/admin"
-                className="inline-flex items-center gap-1 rounded-lg bg-violet-600/20 border border-violet-500/30 px-3 py-1.5 text-sm font-medium text-violet-300 hover:bg-violet-600/30"
+                className="inline-flex items-center gap-1 rounded-lg bg-[#D4F53C]/15 border border-[#D4F53C]/40 px-3 py-1.5 text-sm font-medium text-[#D4F53C] hover:bg-[#D4F53C]/25"
               >
                 <Shield className="h-3.5 w-3.5" aria-hidden="true" />
                 Admin

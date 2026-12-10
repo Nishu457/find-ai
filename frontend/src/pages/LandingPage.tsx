@@ -5,15 +5,15 @@ import { Link } from 'react-router-dom';
 export const LandingPage: React.FC = () => {
   return (
     <main className="mx-auto max-w-7xl px-4 py-12 sm:px-6 lg:py-20">
-      <section className="relative overflow-hidden rounded-3xl border border-slate-800 bg-gradient-to-br from-navy-900 via-navy-950 to-navy-900 p-8 sm:p-14">
+      <section className="relative overflow-hidden rounded-3xl border border-[#0B1A5C] bg-gradient-to-br from-[#0B0F14] via-[#0B1A5C]/65 to-[#0B0F14] p-8 sm:p-14">
         <div className="max-w-3xl space-y-6">
-          <div className="inline-flex items-center gap-2 rounded-full border border-electric-500/30 bg-electric-500/10 px-3.5 py-1 text-xs font-semibold text-electric-400">
+          <div className="inline-flex items-center gap-2 rounded-full border border-[#2F5BFF]/50 bg-[#2F5BFF]/15 px-3.5 py-1 text-xs font-semibold text-[#D4F53C]">
             <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
             PromptWars AI • Multi-Agent Campus Recovery
           </div>
           <h1 className="text-4xl font-extrabold tracking-tight text-white sm:text-6xl">
             Lost Something?{' '}
-            <span className="bg-gradient-to-r from-electric-400 to-violet-400 bg-clip-text text-transparent">
+            <span className="bg-gradient-to-r from-[#2F5BFF] via-[#7A9AFF] to-[#D4F53C] bg-clip-text text-transparent">
               Let AI Find It.
             </span>
           </h1>

@@ -199,9 +199,9 @@ export const AdminDashboardPage: React.FC = () => {
                 <XAxis dataKey="name" stroke="#94a3b8" fontSize={11} />
                 <YAxis stroke="#94a3b8" fontSize={11} allowDecimals={false} />
                 <Tooltip
-                  contentStyle={{ backgroundColor: '#0B1120', borderColor: '#334155', color: '#fff' }}
+                  contentStyle={{ backgroundColor: '#0B0F14', borderColor: '#0B1A5C', color: '#FFFFFF' }}
                 />
-                <Bar dataKey="count" fill="#3B82F6" radius={[6, 6, 0, 0]} />
+                <Bar dataKey="count" fill="#2F5BFF" radius={[6, 6, 0, 0]} />
               </BarChart>
             </ResponsiveContainer>
           </div>
