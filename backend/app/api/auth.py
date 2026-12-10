@@ -2,7 +2,8 @@
 
 from fastapi import APIRouter, Depends, Request
 
-from app.core.exceptions import ConflictError, UnauthorizedError
+from app.config import get_settings
+from app.core.exceptions import ConflictError, UnauthorizedError, ValidationAppError
 from app.core.rate_limit import rate_limiter
 from app.core.security import (
     create_access_token,
@@ -11,7 +12,7 @@ from app.core.security import (
     sanitize_text,
     verify_password,
 )
-from app.models.schemas import AuthResponse, LoginRequest, RegisterRequest, UserPublic, UserRole
+from app.models.schemas import AuthResponse, GoogleAuthRequest, LoginRequest, RegisterRequest, UserPublic, UserRole
 from app.services.database import DatabaseService, get_db, new_id, utc_now_iso
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
@@ -62,6 +63,76 @@ def login(payload: LoginRequest, request: Request, db: DatabaseService = Depends
     user = db.get_user_by_email(email)
     if not user or not verify_password(payload.password, user["password_hash"]):
         raise UnauthorizedError("Invalid email or password.")
+
+    token = create_access_token(user["id"], user["email"], user["role"], user["name"])
+    return AuthResponse(
+        access_token=token,
+        user=UserPublic(
+            id=user["id"],
+            name=user["name"],
+            email=user["email"],
+            role=UserRole(user["role"]),
+            campus_id=user.get("campus_id"),
+            created_at=user["created_at"],
+        ),
+    )
+
+
+@router.get("/config")
+def auth_config():
+    settings = get_settings()
+    return {"google_client_id": settings.google_oauth_client_id.strip()}
+
+
+@router.post("/google", response_model=AuthResponse)
+def google_signin(
+    payload: GoogleAuthRequest,
+    request: Request,
+    db: DatabaseService = Depends(get_db),
+) -> AuthResponse:
+    client_ip = request.client.host if request.client else "unknown"
+    rate_limiter.check(f"auth_google:{client_ip}", max_requests=30, window_seconds=60)
+
+    settings = get_settings()
+    client_id = settings.google_oauth_client_id.strip()
+    if not client_id:
+        raise ValidationAppError("Google Sign-In is not configured on the server (GOOGLE_OAUTH_CLIENT_ID missing).")
+
+    try:
+        from google.auth.transport import requests as google_requests
+        from google.oauth2 import id_token
+
+        idinfo = id_token.verify_oauth2_token(
+            payload.credential,
+            google_requests.Request(),
+            client_id,
+        )
+    except Exception as exc:
+        raise UnauthorizedError("Invalid or expired Google credential token.") from exc
+
+    if not idinfo.get("email_verified") or not idinfo.get("email"):
+        raise UnauthorizedError("Google account email must be verified.")
+
+    email = str(idinfo["email"]).strip().lower()
+    name = sanitize_text(str(idinfo.get("name") or email.split("@")[0]), 80)
+
+    user = db.get_user_by_email(email)
+    if user is None:
+        user_id = new_id("usr")
+        now = utc_now_iso()
+        user = {
+            "id": user_id,
+            "email": email,
+            "name": name,
+            "role": UserRole.STUDENT.value,
+            "campus_id": None,
+            "password_hash": "",
+            "created_at": now,
+        }
+        db.create_user(user)
+        db.add_audit_log(user_id, user["role"], "user_registered_google", "user", user_id, {"email": email})
+    else:
+        db.add_audit_log(user["id"], user["role"], "user_login_google", "user", user["id"], {"email": email})
 
     token = create_access_token(user["id"], user["email"], user["role"], user["name"])
     return AuthResponse(

@@ -513,3 +513,35 @@ def test_scenario_d_gemini_unavailable_graceful_fallback(client: TestClient, mon
     assert data["ai_mode"] == "deterministic_fallback"
     assert len(data["candidates"]) >= 1
 
+
+def test_google_oauth_signin_and_account_creation(client: TestClient, monkeypatch):
+    from app.config import get_settings
+    from google.oauth2 import id_token
+
+    settings = get_settings()
+    monkeypatch.setattr(settings, "google_oauth_client_id", "test-google-client-id.apps.googleusercontent.com")
+
+    cfg = client.get("/api/auth/config")
+    assert cfg.status_code == 200
+    assert cfg.json()["google_client_id"] == "test-google-client-id.apps.googleusercontent.com"
+
+    def _mock_verify(token, req, audience):
+        assert audience == "test-google-client-id.apps.googleusercontent.com"
+        if token == "valid-new-student-google-token":
+            return {"email": "google.student@campus.edu", "email_verified": True, "name": "Google Student"}
+        if token == "unverified-google-token":
+            return {"email": "bad@campus.edu", "email_verified": False}
+        raise ValueError("Invalid token")
+
+    monkeypatch.setattr(id_token, "verify_oauth2_token", _mock_verify)
+
+    # Creates new student account cleanly
+    ok = client.post("/api/auth/google", json={"credential": "valid-new-student-google-token"})
+    assert ok.status_code == 200
+    assert ok.json()["user"]["email"] == "google.student@campus.edu"
+    assert ok.json()["user"]["role"] == "student"
+
+    # Rejects unverified email
+    bad = client.post("/api/auth/google", json={"credential": "unverified-google-token"})
+    assert bad.status_code == 401
+

@@ -34,6 +34,9 @@ class Settings(BaseSettings):
     google_application_credentials: str = ""
     firebase_service_account_json: str = ""
 
+    # Google OAuth (for "Continue with Google" via Google Cloud Console Client ID)
+    google_oauth_client_id: str = ""
+
     # Optional bootstrap administrator (configured via env vars, never hardcoded)
     admin_email: str = ""
     admin_password: str = ""
