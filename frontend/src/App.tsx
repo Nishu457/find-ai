@@ -35,8 +35,15 @@ export const App: React.FC = () => {
       <NotificationProvider>
         <BrowserRouter>
           <div className="min-h-screen bg-navy-950 text-slate-100">
+            <a
+              href="#main-content"
+              className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:rounded-lg focus:bg-electric-600 focus:px-4 focus:py-2 focus:text-sm focus:font-semibold focus:text-white"
+            >
+              Skip to main content
+            </a>
             <Navbar />
-            <Routes>
+            <div id="main-content">
+              <Routes>
               <Route path="/" element={<LandingPage />} />
               <Route path="/auth" element={<AuthPage />} />
               <Route path="/dashboard" element={<Protected><DashboardPage /></Protected>} />
@@ -52,6 +59,7 @@ export const App: React.FC = () => {
               <Route path="/admin/investigations/:id" element={<Protected adminOnly><AdminInvestigationDetailPage /></Protected>} />
               <Route path="*" element={<Navigate to="/" replace />} />
             </Routes>
+            </div>
           </div>
         </BrowserRouter>
       </NotificationProvider>

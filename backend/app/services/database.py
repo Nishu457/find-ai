@@ -183,6 +183,12 @@ class DatabaseService:
         snap = self._firestore_client.collection(collection).document(doc_id).get()
         return snap.to_dict() if snap.exists else None
 
+    @staticmethod
+    def _fs_eq(query, field: str, value: Any):
+        from google.cloud.firestore_v1.base_query import FieldFilter
+
+        return query.where(filter=FieldFilter(field, "==", value))
+
     # --- Users ---
     def create_user(self, user: Dict[str, Any]) -> Dict[str, Any]:
         if self._firestore_client:
@@ -207,7 +213,7 @@ class DatabaseService:
     def get_user_by_email(self, email: str) -> Optional[Dict[str, Any]]:
         email_clean = email.strip().lower()
         if self._firestore_client:
-            docs = self._firestore_client.collection("users").where("email", "==", email_clean).limit(1).stream()
+            docs = self._fs_eq(self._firestore_client.collection("users"), "email", email_clean).limit(1).stream()
             for d in docs:
                 return d.to_dict()
             return None
@@ -281,11 +287,11 @@ class DatabaseService:
         if self._firestore_client:
             query = self._firestore_client.collection("reports")
             if report_type:
-                query = query.where("report_type", "==", report_type)
+                query = self._fs_eq(query, "report_type", report_type)
             if reporter_id:
-                query = query.where("reporter_id", "==", reporter_id)
+                query = self._fs_eq(query, "reporter_id", reporter_id)
             if status:
-                query = query.where("status", "==", status)
+                query = self._fs_eq(query, "status", status)
             items = [d.to_dict() for d in query.stream()]
             items.sort(key=lambda x: x.get("created_at", ""), reverse=True)
             return items[offset : offset + limit], len(items)
@@ -440,11 +446,11 @@ class DatabaseService:
 
     def list_verification_sessions_for_investigation(self, investigation_id: str) -> List[Dict[str, Any]]:
         if self._firestore_client:
-            docs = (
-                self._firestore_client.collection("verification_sessions")
-                .where("investigation_id", "==", investigation_id)
-                .stream()
-            )
+            docs = self._fs_eq(
+                self._firestore_client.collection("verification_sessions"),
+                "investigation_id",
+                investigation_id,
+            ).stream()
             return [d.to_dict() for d in docs]
         with self._conn() as conn:
             rows = conn.execute(
@@ -483,7 +489,7 @@ class DatabaseService:
 
     def list_notifications(self, user_id: str) -> List[Dict[str, Any]]:
         if self._firestore_client:
-            docs = self._firestore_client.collection("notifications").where("user_id", "==", user_id).stream()
+            docs = self._fs_eq(self._firestore_client.collection("notifications"), "user_id", user_id).stream()
             items = [d.to_dict() for d in docs]
             items.sort(key=lambda x: x.get("created_at", ""), reverse=True)
             return items
@@ -549,7 +555,7 @@ class DatabaseService:
         if self._firestore_client:
             query = self._firestore_client.collection("recovery_records")
             if claimant_id:
-                query = query.where("claimant_id", "==", claimant_id)
+                query = self._fs_eq(query, "claimant_id", claimant_id)
             items = [d.to_dict() for d in query.stream()]
             items.sort(key=lambda x: x.get("updated_at", ""), reverse=True)
             return items
