@@ -1,5 +1,6 @@
-"""Image validation, compression, perceptual color inspection, and Firebase Storage / local store."""
+"""Image validation, compression, perceptual color inspection, and Firebase Storage / Firestore / local store."""
 
+import base64
 import hashlib
 import io
 from pathlib import Path
@@ -9,7 +10,7 @@ from PIL import Image, ImageStat
 
 from app.config import get_settings
 from app.core.exceptions import ValidationAppError
-from app.services.database import new_id
+from app.services.database import get_db, new_id
 
 
 def _dominant_color_name(rgb: Tuple[float, float, float]) -> str:
@@ -74,6 +75,12 @@ class StorageService:
                 out_buf = io.BytesIO()
                 rgb_img.save(out_buf, format="JPEG", quality=84, optimize=True)
                 compressed = out_buf.getvalue()
+                # Ensure payload stays compact enough (< 650 KB) for Firestore document persistence
+                if len(compressed) > 650_000:
+                    rgb_img.thumbnail((960, 960), Image.Resampling.LANCZOS)
+                    out_buf = io.BytesIO()
+                    rgb_img.save(out_buf, format="JPEG", quality=74, optimize=True)
+                    compressed = out_buf.getvalue()
         except ValidationAppError:
             raise
         except Exception as exc:
@@ -107,7 +114,21 @@ class StorageService:
                 blob = bucket.blob(f"items/{image_id}")
                 blob.upload_from_string(compressed, content_type="image/jpeg")
             except Exception:
-                # Local disk copy remains available if Firebase Storage is unreachable
+                pass
+
+        # Persist compact JPEG bytes in Firestore so images survive container restarts without Firebase Blaze Storage
+        db = get_db()
+        if db._firestore_client is not None and len(compressed) <= 700_000:
+            try:
+                db._fs_set(
+                    "image_blobs",
+                    image_id,
+                    {
+                        "data_b64": base64.b64encode(compressed).decode("ascii"),
+                        "content_type": "image/jpeg",
+                    },
+                )
+            except Exception:
                 pass
 
         return {
@@ -136,6 +157,17 @@ class StorageService:
                 blob = bucket.blob(f"items/{safe_name}")
                 if blob.exists():
                     data = blob.download_as_bytes()
+                    target.write_bytes(data)
+                    return data
+            except Exception:
+                pass
+
+        db = get_db()
+        if db._firestore_client is not None:
+            try:
+                doc = db._fs_get("image_blobs", safe_name)
+                if doc and doc.get("data_b64"):
+                    data = base64.b64decode(doc["data_b64"])
                     target.write_bytes(data)
                     return data
             except Exception:

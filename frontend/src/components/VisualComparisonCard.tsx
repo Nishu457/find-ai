@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { AlertTriangle, Check, HelpCircle, ImageOff } from 'lucide-react';
 import type { CandidateMatch, Report } from '../types';
 
@@ -7,6 +7,7 @@ export const VisualComparisonCard: React.FC<{
   candidate: CandidateMatch;
 }> = ({ lostReport, candidate }) => {
   const { found_report: found, visual_comparison: cmp } = candidate;
+  const [brokenImages, setBrokenImages] = useState<Record<string, boolean>>({});
 
   return (
     <div className="space-y-6">
@@ -21,16 +22,19 @@ export const VisualComparisonCard: React.FC<{
               <span className="text-xs text-slate-400">{item.location_name}</span>
             </div>
             <div className="aspect-video w-full bg-navy-950 flex items-center justify-center overflow-hidden">
-              {item.image_url ? (
+              {item.image_url && !brokenImages[item.id] ? (
                 <img
                   src={item.image_url}
                   alt={`${label}: ${item.title}`}
-                  className="h-full w-full object-contain"
+                  onError={() => setBrokenImages((prev) => ({ ...prev, [item.id]: true }))}
+                  className="h-full w-full object-contain transition-transform duration-300 hover:scale-[1.03]"
                 />
               ) : (
                 <div className="flex flex-col items-center gap-2 text-slate-500 p-6 text-center">
                   <ImageOff className="h-8 w-8" aria-hidden="true" />
-                  <span className="text-xs">No image uploaded — compared via extracted attributes</span>
+                  <span className="text-xs">
+                    {item.image_url ? 'Image unavailable — compared via extracted AI attributes' : 'No image uploaded — compared via extracted attributes'}
+                  </span>
                 </div>
               )}
             </div>
