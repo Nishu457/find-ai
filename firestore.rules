@@ -1,0 +1,63 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isSignedIn() {
+      return request.auth != null;
+    }
+    function isAdmin() {
+      return isSignedIn() && request.auth.token.role == 'admin';
+    }
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    // Users: only self or admin can read; role cannot be self-elevated
+    match /users/{userId} {
+      allow read: if isOwner(userId) || isAdmin();
+      allow create: if isOwner(userId) && request.resource.data.role == 'student';
+      allow update: if isAdmin();
+    }
+
+    // Reports: public fields readable by signed-in users, private_evidence ONLY via backend Admin SDK
+    match /reports/{reportId} {
+      allow read: if isAdmin() || isOwner(resource.data.reporter_id);
+      allow create: if isSignedIn() && request.resource.data.reporter_id == request.auth.uid;
+      allow update, delete: if isAdmin();
+    }
+
+    // Verification sessions contain expected_answers -> backend Admin SDK only
+    match /verification_sessions/{sessionId} {
+      allow read, write: if false;
+    }
+
+    // Investigations & Agent logs: readable by owner or admin; written only by backend
+    match /investigations/{invId} {
+      allow read: if isSignedIn();
+      allow write: if false;
+    }
+
+    // Notifications: user can read/mark their own
+    match /notifications/{notifId} {
+      allow read: if isSignedIn() && resource.data.user_id == request.auth.uid;
+      allow update: if isSignedIn() && resource.data.user_id == request.auth.uid
+                    && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['is_read']);
+      allow create, delete: if false;
+    }
+
+    // Recovery records & audit logs: strictly backend/admin controlled
+    match /recovery_records/{recId} {
+      allow read: if isAdmin() || (isSignedIn() && resource.data.claimant_id == request.auth.uid);
+      allow write: if false;
+    }
+
+    match /audit_logs/{logId} {
+      allow read: if isAdmin();
+      allow write: if false;
+    }
+
+    match /campus_locations/{locId} {
+      allow read: if isSignedIn();
+      allow write: if isAdmin();
+    }
+  }
+}

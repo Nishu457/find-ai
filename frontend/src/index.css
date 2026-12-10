@@ -1,0 +1,25 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  *:focus-visible {
+    @apply outline-2 outline-offset-2 outline-electric-400;
+  }
+}
+
+.glass-card {
+  @apply bg-navy-900/80 border border-slate-800/90 backdrop-blur-md rounded-2xl shadow-xl;
+}
+
+.btn-primary {
+  @apply inline-flex items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-electric-600 to-violet-600 px-4 py-2.5 text-sm font-semibold text-white shadow-lg shadow-electric-600/20 hover:from-electric-500 hover:to-violet-500 disabled:opacity-50 disabled:cursor-not-allowed transition;
+}
+
+.btn-secondary {
+  @apply inline-flex items-center justify-center gap-2 rounded-xl border border-slate-700 bg-navy-800 px-4 py-2.5 text-sm font-medium text-slate-200 hover:bg-navy-700 hover:border-slate-600 disabled:opacity-50 transition;
+}
+
+.input-field {
+  @apply w-full rounded-xl border border-slate-700 bg-navy-950/80 px-3.5 py-2.5 text-sm text-white placeholder-slate-400 focus:border-electric-500 focus:ring-1 focus:ring-electric-500;
+}

@@ -1,0 +1,15 @@
+.env
+backend/.env
+backend/venv/
+backend/findr_local.db
+backend/uploads/
+backend/.pytest_cache/
+backend/__pycache__/
+**/__pycache__/
+frontend/node_modules/
+frontend/dist/
+frontend/*.tsbuildinfo
+*.json
+!frontend/package.json
+!frontend/package-lock.json
+!frontend/tsconfig.json
