@@ -1,6 +1,8 @@
 """End-to-end recovery lifecycle endpoints with strict RBAC and state machine transitions."""
 
-from fastapi import APIRouter, Depends
+from typing import Optional
+
+from fastapi import APIRouter, Body, Depends
 
 from app.agents.orchestrator import InvestigationOrchestrator
 from app.core.exceptions import ConflictError, ForbiddenError, NotFoundError
@@ -8,6 +10,7 @@ from app.core.security import get_current_user, require_admin, sanitize_text
 from app.dependencies import get_orchestrator
 from app.models.schemas import (
     AdminDecisionRequest,
+    ConfirmHandoverRequest,
     RecoveryActionRequest,
     RecoveryRecordPublic,
     RecoveryStatus,
@@ -55,6 +58,7 @@ async def request_recovery(
         "claimant_id": current_user["sub"],
         "status": initial_status,
         "handover_location": sanitize_text(payload.handover_location or "Central Campus Security Desk", 120),
+        "handover_code": None,
         "admin_id": None,
         "admin_notes": sanitize_text(payload.notes or "", 500) or None,
         "verification_status": latest["status"],
@@ -123,7 +127,7 @@ async def admin_decision(
                     "title": f"Recovery Request {target.replace('_', ' ').title()}",
                     "message": (
                         f"Your recovery request for case {updated['investigation_id']} was approved. "
-                        f"Handover Desk: {updated['handover_location']}."
+                        f"Handover Desk: {updated['handover_location']}. Pickup Code: {updated.get('handover_code', '')}."
                         if target == RecoveryStatus.ADMIN_APPROVED.value
                         else f"Your recovery request for case {updated['investigation_id']} was rejected by admin."
                     ),
@@ -139,6 +143,7 @@ async def admin_decision(
 @router.post("/{recovery_id}/confirm-handover", response_model=RecoveryRecordPublic)
 async def confirm_handover(
     recovery_id: str,
+    payload: Optional[ConfirmHandoverRequest] = Body(default=None),
     admin: dict = Depends(require_admin),
     db: DatabaseService = Depends(get_db),
     orchestrator: InvestigationOrchestrator = Depends(get_orchestrator),
@@ -153,6 +158,7 @@ async def confirm_handover(
             "target_status": RecoveryStatus.RECOVERED.value,
             "actor_role": admin["role"],
             "actor_id": admin["sub"],
+            "handover_code": payload.handover_code if payload else None,
         }
     )
     if not res["ok"]:

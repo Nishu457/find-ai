@@ -22,8 +22,7 @@ def bootstrap_app_defaults(db: DatabaseService) -> None:
     settings = get_settings()
     if settings.admin_email and settings.admin_password:
         email_clean = settings.admin_email.strip().lower()
-        existing = db.get_user_by_email(email_clean)
-        if existing is None:
+        if db.get_user_by_email(email_clean) is None:
             db.create_user(
                 {
                     "id": new_id("adm"),

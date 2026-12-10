@@ -1,5 +1,7 @@
 """Investigation trigger, retrieval, visual comparison, and live SSE agent log streaming."""
 
+from typing import Any, Dict
+
 from fastapi import APIRouter, Depends, Query
 from fastapi.responses import StreamingResponse
 
@@ -37,7 +39,8 @@ def list_investigations(
     offset: int = Query(default=0, ge=0),
     current_user: dict = Depends(get_current_user),
     db: DatabaseService = Depends(get_db),
-):
+) -> Dict[str, Any]:
+    """List investigations authorized for the current user."""
     invs = db.list_investigations(limit=limit, offset=offset)
     results = []
     for inv in invs:
@@ -108,7 +111,19 @@ async def stream_investigation_logs(
     investigation_id: str,
     current_user: dict = Depends(get_current_user),
     orchestrator: InvestigationOrchestrator = Depends(get_orchestrator),
-):
+    db: DatabaseService = Depends(get_db),
+) -> StreamingResponse:
+    """Stream live multi-agent execution logs via SSE for authorized participants."""
+    inv = db.get_investigation(investigation_id)
+    if inv:
+        lost = db.get_report(inv["lost_report_id"])
+        found_reporters = {c.get("found_report", {}).get("reporter_id") for c in inv.get("candidates", [])}
+        if (
+            current_user.get("role") != "admin"
+            and (lost is None or lost["reporter_id"] != current_user["sub"])
+            and current_user["sub"] not in found_reporters
+        ):
+            raise ForbiddenError("You are not authorized to stream this investigation.")
     return StreamingResponse(
         orchestrator.stream_events(investigation_id),
         media_type="text/event-stream",

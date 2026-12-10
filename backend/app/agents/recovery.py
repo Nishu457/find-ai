@@ -1,5 +1,6 @@
 """Agent H — Recovery Agent: coordinates handover and enforces controlled recovery state transitions."""
 
+import secrets
 from typing import Any, Dict
 
 from app.agents.base import BaseAgent
@@ -52,7 +53,13 @@ class RecoveryAgent(BaseAgent):
             record["admin_notes"] = payload["notes"]
         if actor_role == "admin":
             record["admin_id"] = actor_id
+        if target_status == RecoveryStatus.ADMIN_APPROVED.value and not record.get("handover_code"):
+            record["handover_code"] = secrets.token_hex(3).upper()
         if target_status == RecoveryStatus.RECOVERED.value:
+            provided_code = (payload.get("handover_code") or "").strip().upper()
+            expected_code = (record.get("handover_code") or "").strip().upper()
+            if provided_code and expected_code and provided_code != expected_code:
+                raise ConflictError("Invalid handover pickup code. Please verify with the claimant.")
             record["recovered_at"] = now
 
         self._db.save_recovery_record(record)

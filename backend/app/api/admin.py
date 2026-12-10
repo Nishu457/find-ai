@@ -1,6 +1,7 @@
 """Administrator investigation center, audit logs, suspicious activity detection, and campus locations."""
 
 from collections import Counter
+from typing import Any, Dict
 
 from fastapi import APIRouter, Depends
 
@@ -15,7 +16,8 @@ router = APIRouter(prefix="/api/admin", tags=["admin"])
 def admin_overview(
     admin: dict = Depends(require_admin),
     db: DatabaseService = Depends(get_db),
-):
+) -> Dict[str, Any]:
+    """Return campus-wide Lost & Found metrics and suspicious submission alerts."""
     lost_items, lost_total = db.list_reports(report_type="lost", limit=100, offset=0)
     found_items, found_total = db.list_reports(report_type="found", limit=100, offset=0)
     investigations = db.list_investigations(limit=100, offset=0)
@@ -50,12 +52,14 @@ def admin_overview(
 def get_audit_logs(
     admin: dict = Depends(require_admin),
     db: DatabaseService = Depends(get_db),
-):
+) -> Dict[str, Any]:
+    """Return recent security and recovery audit trail entries."""
     return {"items": db.list_audit_logs(limit=100)}
 
 
 @router.get("/locations")
-def list_locations(db: DatabaseService = Depends(get_db)):
+def list_locations(db: DatabaseService = Depends(get_db)) -> Dict[str, Any]:
+    """List configured campus locations and handover desks."""
     return {"items": db.list_campus_locations()}
 
 
@@ -64,7 +68,8 @@ def add_location(
     payload: CampusLocationCreate,
     admin: dict = Depends(require_admin),
     db: DatabaseService = Depends(get_db),
-):
+) -> Dict[str, Any]:
+    """Create a campus location or designated handover desk."""
     loc = {
         "id": new_id("loc"),
         "name": sanitize_text(payload.name, 100),

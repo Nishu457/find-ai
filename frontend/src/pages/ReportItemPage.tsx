@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { ImagePlus, Plus, Trash2 } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { api } from '../api/client';
+import { AlertBanner } from '../components/AlertBanner';
 import type { Report } from '../types';
 
 export const ReportItemPage: React.FC<{ mode: 'lost' | 'found' }> = ({ mode }) => {
@@ -258,13 +259,9 @@ export const ReportItemPage: React.FC<{ mode: 'lost' | 'found' }> = ({ mode }) =
             </div>
           )}
 
-          {error && (
-            <div role="alert" className="rounded-xl border border-rose-500/40 bg-rose-500/10 p-3 text-xs text-rose-200">
-              {error}
-            </div>
-          )}
+          <AlertBanner id="report-error" variant="error" message={error} />
 
-          <button type="submit" disabled={submitting || uploading} className="btn-primary w-full">
+          <button type="submit" disabled={submitting || uploading} aria-busy={submitting} className="btn-primary w-full">
             {submitting
               ? mode === 'lost'
                 ? 'Submitting & Launching AI Investigation...'

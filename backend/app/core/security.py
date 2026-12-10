@@ -72,6 +72,22 @@ def create_access_token(user_id: str, email: str, role: str, name: str) -> str:
     return jwt.encode(payload, settings.findr_jwt_secret, algorithm=settings.findr_jwt_algorithm)
 
 
+def create_sse_ticket(user: Dict[str, Any]) -> str:
+    """Issue a short-lived (60s) scoped token for EventSource streams so full JWTs stay out of URLs."""
+    settings = get_settings()
+    now = datetime.now(timezone.utc)
+    payload = {
+        "sub": user["sub"],
+        "email": user.get("email", ""),
+        "role": user.get("role", "student"),
+        "name": user.get("name", "User"),
+        "purpose": "sse",
+        "iat": int(now.timestamp()),
+        "exp": int((now + timedelta(seconds=60)).timestamp()),
+    }
+    return jwt.encode(payload, settings.findr_jwt_secret, algorithm=settings.findr_jwt_algorithm)
+
+
 def decode_token(token: str) -> Dict[str, Any]:
     settings = get_settings()
     # Try Firebase ID token verification first when Firebase is configured

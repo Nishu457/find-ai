@@ -134,6 +134,7 @@ export interface RecoveryRecord {
   claimant_id: string;
   status: string;
   handover_location: string;
+  handover_code?: string | null;
   admin_id?: string | null;
   admin_notes?: string | null;
   verification_status: string;

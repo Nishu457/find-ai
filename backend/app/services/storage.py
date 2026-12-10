@@ -3,6 +3,7 @@
 import base64
 import hashlib
 import io
+import logging
 from pathlib import Path
 from typing import Dict, Optional, Tuple
 
@@ -11,6 +12,8 @@ from PIL import Image, ImageStat
 from app.config import get_settings
 from app.core.exceptions import ValidationAppError
 from app.services.database import get_db, new_id
+
+logger = logging.getLogger(__name__)
 
 
 def _dominant_color_name(rgb: Tuple[float, float, float]) -> str:
@@ -113,23 +116,15 @@ class StorageService:
                 bucket = fb_storage.bucket(self._settings.firebase_storage_bucket)
                 blob = bucket.blob(f"items/{image_id}")
                 blob.upload_from_string(compressed, content_type="image/jpeg")
-            except Exception:
-                pass
+            except Exception as exc:
+                logger.warning("Firebase Storage upload skipped for %s: %s", image_id, exc)
 
-        # Persist compact JPEG bytes in Firestore so images survive container restarts without Firebase Blaze Storage
-        db = get_db()
-        if db._firestore_client is not None and len(compressed) <= 700_000:
+        # Persist compact JPEG bytes via repository so images survive container restarts
+        if len(compressed) <= 700_000:
             try:
-                db._fs_set(
-                    "image_blobs",
-                    image_id,
-                    {
-                        "data_b64": base64.b64encode(compressed).decode("ascii"),
-                        "content_type": "image/jpeg",
-                    },
-                )
-            except Exception:
-                pass
+                get_db().save_image_blob(image_id, base64.b64encode(compressed).decode("ascii"))
+            except Exception as exc:
+                logger.warning("Repository image blob save failed for %s: %s", image_id, exc)
 
         return {
             "image_id": image_id,
@@ -139,7 +134,6 @@ class StorageService:
         }
 
     def get_image_bytes(self, image_id: str) -> Optional[bytes]:
-        # Prevent path traversal
         safe_name = Path(image_id).name
         if safe_name != image_id or ".." in image_id:
             return None
@@ -159,19 +153,17 @@ class StorageService:
                     data = blob.download_as_bytes()
                     target.write_bytes(data)
                     return data
-            except Exception:
-                pass
+            except Exception as exc:
+                logger.warning("Firebase Storage download failed for %s: %s", safe_name, exc)
 
-        db = get_db()
-        if db._firestore_client is not None:
-            try:
-                doc = db._fs_get("image_blobs", safe_name)
-                if doc and doc.get("data_b64"):
-                    data = base64.b64decode(doc["data_b64"])
-                    target.write_bytes(data)
-                    return data
-            except Exception:
-                return None
+        try:
+            data_b64 = get_db().get_image_blob(safe_name)
+            if data_b64:
+                data = base64.b64decode(data_b64)
+                target.write_bytes(data)
+                return data
+        except Exception as exc:
+            logger.warning("Repository image blob read failed for %s: %s", safe_name, exc)
         return None
 
 

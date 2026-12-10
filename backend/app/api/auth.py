@@ -7,6 +7,7 @@ from app.core.exceptions import ConflictError, UnauthorizedError, ValidationAppE
 from app.core.rate_limit import rate_limiter
 from app.core.security import (
     create_access_token,
+    create_sse_ticket,
     get_current_user,
     hash_password,
     sanitize_text,
@@ -79,9 +80,16 @@ def login(payload: LoginRequest, request: Request, db: DatabaseService = Depends
 
 
 @router.get("/config")
-def auth_config():
+def auth_config() -> dict[str, str]:
+    """Return public authentication configuration (Google OAuth Client ID if set)."""
     settings = get_settings()
     return {"google_client_id": settings.google_oauth_client_id.strip()}
+
+
+@router.post("/sse-ticket")
+def issue_sse_ticket(current_user: dict = Depends(get_current_user)) -> dict[str, str]:
+    """Issue a short-lived 60-second ticket for EventSource SSE streams."""
+    return {"ticket": create_sse_ticket(current_user)}
 
 
 @router.post("/google", response_model=AuthResponse)

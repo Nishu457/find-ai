@@ -545,3 +545,86 @@ def test_google_oauth_signin_and_account_creation(client: TestClient, monkeypatc
     bad = client.post("/api/auth/google", json={"credential": "unverified-google-token"})
     assert bad.status_code == 401
 
+
+def test_handover_code_sse_ticket_and_report_search(client: TestClient):
+    s_tok = _login(client, "student@campus.edu", "StudentPass123!")
+    a_tok = _login(client, "admin@campus.edu", "AdminPass123!")
+    f_tok = _login(client, "finder@campus.edu", "FinderPass123!")
+    s_headers = {"Authorization": f"Bearer {s_tok}"}
+    a_headers = {"Authorization": f"Bearer {a_tok}"}
+    f_headers = {"Authorization": f"Bearer {f_tok}"}
+
+    # Search filter on public reports
+    search_res = client.get("/api/reports?report_type=found&q=Lenovo&category=laptop", headers=s_headers)
+    assert search_res.status_code == 200
+    assert len(search_res.json()["items"]) >= 1
+
+    # Short-lived SSE ticket works
+    ticket_res = client.post("/api/auth/sse-ticket", headers=s_headers)
+    assert ticket_res.status_code == 200
+    assert len(ticket_res.json()["ticket"]) > 20
+
+    # Handover pickup code validation on confirm-handover
+    inv_c = client.post("/api/investigations/run/rep_lost_c", headers=s_headers).json()
+    ver = client.post(
+        "/api/verification/start",
+        headers=s_headers,
+        json={"investigation_id": inv_c["id"], "found_report_id": "rep_found_c1"},
+    ).json()
+    client.post(
+        f"/api/verification/{ver['session_id']}/submit",
+        headers=s_headers,
+        json={
+            "answers": [
+                {"question_id": "q_1", "answer": "nasa sticker"},
+                {"question_id": "q_2", "answer": "dark purple mountain"},
+            ]
+        },
+    )
+    rec = client.post(
+        "/api/recovery/request",
+        headers=s_headers,
+        json={"investigation_id": inv_c["id"], "found_report_id": "rep_found_c1"},
+    ).json()
+    approved = client.post(
+        f"/api/recovery/{rec['id']}/admin-decision",
+        headers=a_headers,
+        json={"decision": "approve"},
+    ).json()
+    pickup_code = approved["handover_code"]
+    assert pickup_code and len(pickup_code) == 6
+
+    # Wrong pickup code rejected
+    wrong = client.post(
+        f"/api/recovery/{rec['id']}/confirm-handover",
+        headers=a_headers,
+        json={"handover_code": "000000"},
+    )
+    assert wrong.status_code == 409
+
+    # Correct pickup code succeeds
+    right = client.post(
+        f"/api/recovery/{rec['id']}/confirm-handover",
+        headers=a_headers,
+        json={"handover_code": pickup_code},
+    )
+    assert right.status_code == 200
+    assert right.json()["status"] == "RECOVERED"
+
+    # Autonomous reverse-matching on newly reported found item
+    new_found = client.post(
+        "/api/reports",
+        headers=f_headers,
+        json={
+            "report_type": "found",
+            "title": "Black Wallet Found Near Quad",
+            "category": "wallet",
+            "description": "Black leather wallet with silver chain found near cafeteria.",
+            "location_name": "Student Union Cafeteria",
+            "campus_zone": "Central Quad",
+            "occurred_at": datetime.now(timezone.utc).isoformat(),
+            "private_evidence": [{"prompt_hint": "Card inside", "expected_answer": "student id"}],
+        },
+    )
+    assert new_found.status_code == 201
+

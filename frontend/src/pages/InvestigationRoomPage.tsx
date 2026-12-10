@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Bot, Eye, KeyRound, RefreshCw } from 'lucide-react';
 import { Link, useParams } from 'react-router-dom';
-import { api, getStoredToken } from '../api/client';
+import { api } from '../api/client';
 import { AgentTimeline } from '../components/AgentTimeline';
 import type { AgentExecutionLog, Investigation } from '../types';
 
@@ -27,26 +27,39 @@ export const InvestigationRoomPage: React.FC = () => {
     loadInvestigation();
   }, [id]);
 
-  // Subscribe to SSE for real-time backend agent events
+  // Subscribe to SSE for real-time backend agent events using a short-lived ticket
   useEffect(() => {
     if (!id) return;
-    const token = getStoredToken();
-    if (!token) return;
-    const source = new EventSource(`/api/investigations/${id}/stream?token=${encodeURIComponent(token)}`);
-    source.onmessage = (evt) => {
-      try {
-        const parsed = JSON.parse(evt.data) as AgentExecutionLog;
-        setLiveLogs((prev) => {
-          const exists = prev.some(
-            (p) => p.agent_id === parsed.agent_id && p.status === parsed.status && p.timestamp === parsed.timestamp
-          );
-          return exists ? prev : [...prev, parsed];
-        });
-      } catch {
-        // ignore keepalive
-      }
+    let source: EventSource | null = null;
+    let cancelled = false;
+
+    api
+      .post<{ ticket: string }>('/api/auth/sse-ticket')
+      .then(({ ticket }) => {
+        if (cancelled) return;
+        source = new EventSource(`/api/investigations/${id}/stream?token=${encodeURIComponent(ticket)}`);
+        source.onmessage = (evt) => {
+          try {
+            const parsed = JSON.parse(evt.data) as AgentExecutionLog;
+            setLiveLogs((prev) => {
+              const exists = prev.some(
+                (p) => p.agent_id === parsed.agent_id && p.status === parsed.status && p.timestamp === parsed.timestamp
+              );
+              return exists ? prev : [...prev, parsed];
+            });
+          } catch {
+            // ignore keepalive
+          }
+        };
+      })
+      .catch(() => {
+        // fallback silently if SSE ticket fails
+      });
+
+    return () => {
+      cancelled = true;
+      source?.close();
     };
-    return () => source.close();
   }, [id]);
 
   const handleRetry = async () => {

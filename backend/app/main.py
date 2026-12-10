@@ -1,7 +1,9 @@
 """FINDR AI FastAPI Application Entrypoint."""
 
+import logging
 from contextlib import asynccontextmanager
 from pathlib import Path
+from typing import Dict
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
@@ -9,15 +11,20 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
 from app.api import admin, auth, investigations, notifications, recovery, reports, verification
+from app.bootstrap import bootstrap_app_defaults
 from app.config import get_settings
-from app.seed_demo import bootstrap_app_defaults
 from app.services.database import get_db
+
+logger = logging.getLogger(__name__)
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    db = get_db()
-    bootstrap_app_defaults(db)
+    """Initialize repository defaults and warn on insecure production configuration."""
+    settings_local = get_settings()
+    if settings_local.findr_env == "production" and "dev-secret" in settings_local.findr_jwt_secret:
+        logger.warning("FINDR_JWT_SECRET is using the default dev value in production; rotate it immediately.")
+    bootstrap_app_defaults(get_db())
     yield
 
 
@@ -46,7 +53,8 @@ app.include_router(admin.router)
 
 
 @app.get("/api/health")
-def health():
+def health() -> Dict[str, object]:
+    """Return service health and active Google service/database mode."""
     db = get_db()
     return {
         "status": "ok",

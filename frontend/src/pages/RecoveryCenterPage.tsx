@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { MapPin, PackageCheck } from 'lucide-react';
+import { KeyRound, MapPin, PackageCheck } from 'lucide-react';
 import { api } from '../api/client';
 import { StatusBadge } from '../components/StatusBadge';
 import type { RecoveryRecord } from '../types';
@@ -50,6 +50,12 @@ export const RecoveryCenterPage: React.FC = () => {
                   Handover Desk: <strong>{rec.handover_location}</strong>
                 </span>
                 <span>Verification: {rec.verification_status}</span>
+                {rec.handover_code && (
+                  <span className="inline-flex items-center gap-1.5 rounded-lg border border-[#D4F53C]/40 bg-[#D4F53C]/10 px-2.5 py-1 text-[#D4F53C]">
+                    <KeyRound className="h-3.5 w-3.5" aria-hidden="true" />
+                    Pickup Code: <strong className="font-mono tracking-wider">{rec.handover_code}</strong>
+                  </span>
+                )}
                 {rec.recovered_at && (
                   <span className="text-emerald-300">
                     Recovered: {new Date(rec.recovered_at).toLocaleString()}

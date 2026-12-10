@@ -243,6 +243,10 @@ class AdminDecisionRequest(BaseModel):
     notes: Optional[str] = Field(default=None, max_length=500)
 
 
+class ConfirmHandoverRequest(BaseModel):
+    handover_code: Optional[str] = Field(default=None, max_length=16)
+
+
 class RecoveryRecordPublic(BaseModel):
     id: str
     investigation_id: str
@@ -251,6 +255,7 @@ class RecoveryRecordPublic(BaseModel):
     claimant_id: str
     status: RecoveryStatus
     handover_location: str
+    handover_code: Optional[str] = None
     admin_id: Optional[str] = None
     admin_notes: Optional[str] = None
     verification_status: str

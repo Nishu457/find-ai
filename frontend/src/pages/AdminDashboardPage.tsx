@@ -1,8 +1,10 @@
 import React, { useEffect, useState } from 'react';
-import { Check, MapPin, Shield, X } from 'lucide-react';
+import { MapPin, Shield } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { Bar, BarChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { api } from '../api/client';
+import { AlertBanner } from '../components/AlertBanner';
+import { RecoveryQueuePanel } from '../components/RecoveryQueuePanel';
 import { StatusBadge } from '../components/StatusBadge';
 import type { Investigation, RecoveryRecord, Report } from '../types';
 
@@ -70,9 +72,12 @@ export const AdminDashboardPage: React.FC = () => {
     }
   };
 
-  const handleConfirmHandover = async (recoveryId: string) => {
+  const handleConfirmHandover = async (recoveryId: string, handoverCode?: string) => {
     try {
-      await api.post(`/api/recovery/${recoveryId}/confirm-handover`);
+      await api.post(
+        `/api/recovery/${recoveryId}/confirm-handover`,
+        handoverCode ? { handover_code: handoverCode } : undefined
+      );
       await loadAll();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Handover confirmation failed');
@@ -116,11 +121,7 @@ export const AdminDashboardPage: React.FC = () => {
         </p>
       </div>
 
-      {error && (
-        <div role="alert" className="rounded-xl border border-rose-500/40 bg-rose-500/10 p-4 text-sm text-rose-200">
-          {error}
-        </div>
-      )}
+      <AlertBanner variant="error" message={error} />
 
       {overview && (
         <div className="grid gap-4 sm:grid-cols-5">
@@ -140,56 +141,11 @@ export const AdminDashboardPage: React.FC = () => {
       )}
 
       <div className="grid gap-6 lg:grid-cols-12">
-        <section className="glass-card p-5 lg:col-span-7 space-y-4">
-          <h2 className="text-base font-bold text-white">Recovery Approvals &amp; Handover Queue</h2>
-          {recoveries.length === 0 ? (
-            <p className="text-xs text-slate-400">No recovery requests in queue.</p>
-          ) : (
-            <div className="space-y-3">
-              {recoveries.map((rec) => (
-                <div key={rec.id} className="rounded-xl border border-slate-800 bg-navy-950/70 p-4 space-y-2.5">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="text-xs font-semibold text-white">
-                      Case {rec.investigation_id} • {rec.handover_location}
-                    </span>
-                    <StatusBadge status={rec.status} />
-                  </div>
-                  <div className="flex flex-wrap gap-2">
-                    {(rec.status === 'VERIFIED' || rec.status === 'ESCALATED_TO_ADMIN') && (
-                      <>
-                        <button
-                          type="button"
-                          onClick={() => handleDecision(rec.id, 'approve')}
-                          className="btn-primary text-xs py-1.5"
-                        >
-                          <Check className="h-3.5 w-3.5" aria-hidden="true" />
-                          Approve Handover
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleDecision(rec.id, 'reject')}
-                          className="btn-secondary text-xs py-1.5 text-rose-300"
-                        >
-                          <X className="h-3.5 w-3.5" aria-hidden="true" />
-                          Reject
-                        </button>
-                      </>
-                    )}
-                    {(rec.status === 'ADMIN_APPROVED' || rec.status === 'HANDOVER_SCHEDULED') && (
-                      <button
-                        type="button"
-                        onClick={() => handleConfirmHandover(rec.id)}
-                        className="btn-primary text-xs py-1.5"
-                      >
-                        Confirm Handover (Mark RECOVERED)
-                      </button>
-                    )}
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
-        </section>
+        <RecoveryQueuePanel
+          recoveries={recoveries}
+          onDecision={handleDecision}
+          onConfirmHandover={handleConfirmHandover}
+        />
 
         <section className="glass-card p-5 lg:col-span-5 space-y-3">
           <h2 className="text-base font-bold text-white">Campus Case Analytics</h2>

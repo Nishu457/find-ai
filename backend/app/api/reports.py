@@ -1,20 +1,47 @@
-"""Lost & Found report CRUD, image upload/serving, and pagination."""
+"""Lost & Found report CRUD, image upload/serving, autonomous reverse-matching, and search pagination."""
 
-from typing import Optional
+import logging
+from typing import Any, Dict, Optional
 
-from fastapi import APIRouter, Depends, File, Query, Request, Response, UploadFile
+from fastapi import APIRouter, BackgroundTasks, Depends, File, Query, Request, Response, UploadFile
 
 from app.agents.matching import to_report_public
 from app.core.exceptions import NotFoundError, ValidationAppError
 from app.core.rate_limit import rate_limiter
 from app.core.security import get_current_user, sanitize_text
-from app.dependencies import get_gemini_service
+from app.dependencies import get_gemini_service, get_orchestrator
 from app.models.schemas import RecoveryStatus, ReportCreateRequest, ReportPublic
 from app.services.database import DatabaseService, get_db, new_id, utc_now_iso
 from app.services.gemini_service import GeminiService
 from app.services.storage import StorageService, get_storage
 
+logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/reports", tags=["reports"])
+
+
+async def _reverse_match_found_report(found_report: Dict[str, Any]) -> None:
+    """Autonomously investigate open lost reports in the same category when a new found item arrives."""
+    db = get_db()
+    orchestrator = get_orchestrator()
+    lost_items, _ = db.list_reports(report_type="lost", limit=50, offset=0)
+    open_statuses = {
+        RecoveryStatus.REPORTED.value,
+        RecoveryStatus.INVESTIGATING.value,
+        RecoveryStatus.CANDIDATE_FOUND.value,
+    }
+    targets = [
+        item
+        for item in lost_items
+        if item.get("status") in open_statuses and item.get("category") == found_report.get("category")
+    ][:5]
+    for lost in targets:
+        try:
+            await orchestrator.run_investigation(
+                lost["id"],
+                {"sub": found_report["reporter_id"], "role": "system"},
+            )
+        except Exception as exc:
+            logger.warning("Autonomous reverse-match failed for lost=%s: %s", lost["id"], exc)
 
 
 @router.post("/upload-image")
@@ -24,7 +51,8 @@ async def upload_image(
     current_user: dict = Depends(get_current_user),
     storage: StorageService = Depends(get_storage),
     gemini: GeminiService = Depends(get_gemini_service),
-):
+) -> Dict[str, Any]:
+    """Validate, compress, store, and extract preview visual attributes for an uploaded image."""
     rate_limiter.check(f"upload:{current_user['sub']}", max_requests=25, window_seconds=60)
     raw = await file.read()
     saved = storage.save_image(raw, file.content_type)
@@ -54,11 +82,13 @@ def get_image(image_id: str, storage: StorageService = Depends(get_storage)) -> 
 @router.post("", response_model=ReportPublic, status_code=201)
 async def create_report(
     payload: ReportCreateRequest,
+    background_tasks: BackgroundTasks,
     request: Request,
     current_user: dict = Depends(get_current_user),
     db: DatabaseService = Depends(get_db),
     gemini: GeminiService = Depends(get_gemini_service),
 ) -> ReportPublic:
+    """Create a lost or found item report and trigger autonomous reverse-matching for found items."""
     rate_limiter.check(f"report_create:{current_user['sub']}", max_requests=20, window_seconds=60)
 
     if payload.report_type.value == "lost" and payload.private_evidence:
@@ -112,6 +142,8 @@ async def create_report(
         report_id,
         {"report_type": report["report_type"], "category": report["category"]},
     )
+    if report["report_type"] == "found":
+        background_tasks.add_task(_reverse_match_found_report, report)
     return to_report_public(report)
 
 
@@ -120,19 +152,46 @@ def list_reports(
     report_type: Optional[str] = Query(default=None),
     mine: bool = Query(default=False),
     status: Optional[str] = Query(default=None),
+    q: Optional[str] = Query(default=None, max_length=100),
+    category: Optional[str] = Query(default=None, max_length=50),
+    campus_zone: Optional[str] = Query(default=None, max_length=80),
     limit: int = Query(default=20, ge=1, le=100),
     offset: int = Query(default=0, ge=0),
     current_user: dict = Depends(get_current_user),
     db: DatabaseService = Depends(get_db),
-):
+) -> Dict[str, Any]:
+    """List paginated public-safe reports with optional keyword, category, and campus zone filters."""
     reporter_id = current_user["sub"] if mine else None
+    has_filters = any([q, category, campus_zone])
+    fetch_limit = 100 if has_filters else limit
+    fetch_offset = 0 if has_filters else offset
+
     items, total = db.list_reports(
         report_type=report_type,
         reporter_id=reporter_id,
         status=status,
-        limit=limit,
-        offset=offset,
+        limit=fetch_limit,
+        offset=fetch_offset,
     )
+    if has_filters:
+        q_low = (q or "").strip().lower()
+        cat_low = (category or "").strip().lower()
+        zone_low = (campus_zone or "").strip().lower()
+        filtered = [
+            item
+            for item in items
+            if (not cat_low or item.get("category", "").lower() == cat_low)
+            and (not zone_low or zone_low in (item.get("campus_zone") or "").lower())
+            and (
+                not q_low
+                or q_low in item.get("title", "").lower()
+                or q_low in item.get("description", "").lower()
+                or q_low in item.get("location_name", "").lower()
+            )
+        ]
+        total = len(filtered)
+        items = filtered[offset : offset + limit]
+
     return {
         "items": [to_report_public(item).model_dump() for item in items],
         "total": total,

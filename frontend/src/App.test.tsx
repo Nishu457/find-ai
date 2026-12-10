@@ -5,7 +5,9 @@ import { LandingPage } from './pages/LandingPage';
 import { AgentTimeline } from './components/AgentTimeline';
 import { VisualComparisonCard } from './components/VisualComparisonCard';
 import { StatusBadge } from './components/StatusBadge';
-import type { AgentExecutionLog, CandidateMatch, Report } from './types';
+import { AlertBanner } from './components/AlertBanner';
+import { RecoveryQueuePanel } from './components/RecoveryQueuePanel';
+import type { AgentExecutionLog, CandidateMatch, RecoveryRecord, Report } from './types';
 
 describe('FINDR AI Frontend Components', () => {
   it('renders LandingPage hero and capabilities', () => {
@@ -111,5 +113,35 @@ describe('FINDR AI Frontend Components', () => {
     render(<StatusBadge status="RECOVERED" />);
     expect(screen.getByText('RECOVERED')).toBeInTheDocument();
     expect(fireEvent).toBeDefined();
+  });
+
+  it('renders AlertBanner and RecoveryQueuePanel with pickup code verification', () => {
+    render(<AlertBanner variant="error" message="Invalid credentials" />);
+    expect(screen.getByRole('alert')).toHaveTextContent('Invalid credentials');
+
+    const recs: RecoveryRecord[] = [
+      {
+        id: 'rec_1',
+        investigation_id: 'inv_1',
+        lost_report_id: 'l_1',
+        found_report_id: 'f_1',
+        claimant_id: 'u_1',
+        status: 'ADMIN_APPROVED',
+        handover_location: 'Central Campus Security Desk',
+        handover_code: 'A1B2C3',
+        verification_status: 'verified',
+        created_at: '2026-12-10T10:00:00Z',
+        updated_at: '2026-12-10T10:05:00Z',
+      },
+    ];
+    render(
+      <RecoveryQueuePanel
+        recoveries={recs}
+        onDecision={async () => {}}
+        onConfirmHandover={async () => {}}
+      />
+    );
+    expect(screen.getByText('A1B2C3')).toBeInTheDocument();
+    expect(screen.getByLabelText(/Pickup code for rec_1/i)).toBeInTheDocument();
   });
 });

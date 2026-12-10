@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { KeyRound, UserPlus } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { api } from '../api/client';
+import { AlertBanner } from '../components/AlertBanner';
 import { useAuth } from '../context/AuthContext';
 
 declare global {
@@ -191,6 +192,8 @@ export const AuthPage: React.FC = () => {
               id="auth-email"
               type="email"
               required
+              aria-invalid={Boolean(error)}
+              aria-describedby={error ? 'auth-error' : undefined}
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               className="input-field"
@@ -207,6 +210,8 @@ export const AuthPage: React.FC = () => {
               type="password"
               required
               minLength={8}
+              aria-invalid={Boolean(error)}
+              aria-describedby={error ? 'auth-error' : undefined}
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               className="input-field"
@@ -214,13 +219,9 @@ export const AuthPage: React.FC = () => {
             />
           </div>
 
-          {error && (
-            <div role="alert" className="rounded-xl border border-rose-500/40 bg-rose-500/10 p-3 text-xs text-rose-200">
-              {error}
-            </div>
-          )}
+          <AlertBanner id="auth-error" variant="error" message={error} />
 
-          <button type="submit" disabled={submitting} className="btn-primary w-full">
+          <button type="submit" disabled={submitting} aria-busy={submitting} className="btn-primary w-full">
             {mode === 'login' ? (
               <>
                 <KeyRound className="h-4 w-4" aria-hidden="true" />

@@ -82,7 +82,154 @@ class InvestigationOrchestrator:
         for q in list(self._subscribers.get(investigation_id, [])):
             await q.put(payload)
 
+    async def _analyze_lost_item(
+        self,
+        lost_report: Dict[str, Any],
+        on_log,
+    ) -> tuple[Dict[str, Any], Optional[str]]:
+        """Run Investigator and Visual Intelligence agents concurrently for the lost item."""
+        inv_task = self._investigator.execute({"lost_report": lost_report}, on_log=on_log)
+        vis_task = self._visual.execute({"report": lost_report}, on_log=on_log)
+        _, vis_res = await asyncio.gather(inv_task, vis_task)
+
+        if vis_res["ok"]:
+            return vis_res["data"]["attributes"], vis_res["data"].get("ai_error")
+
+        fallback_attrs = {
+            "category": lost_report.get("category", "unknown"),
+            "primary_color": "unknown",
+            "secondary_color": "unknown",
+            "brand": "unknown",
+            "visible_features": [],
+            "distinctive_marks": [],
+            "uncertain_attributes": ["visual analysis failed"],
+            "image_quality": "none",
+            "analysis_source": "none",
+        }
+        return fallback_attrs, vis_res.get("error")
+
+    async def _score_candidates(
+        self,
+        lost_report: Dict[str, Any],
+        raw_candidates: List[Dict[str, Any]],
+        on_log,
+    ) -> List[CandidateMatch]:
+        """Run Location & Time agents concurrently per candidate and compute hybrid scores."""
+        if not raw_candidates:
+            return []
+
+        loc_results, time_results = await asyncio.gather(
+            asyncio.gather(*[
+                self._location.execute({"lost_report": lost_report, "found_report": c["found_report"]}, on_log=on_log)
+                for c in raw_candidates
+            ]),
+            asyncio.gather(*[
+                self._time.execute({"lost_report": lost_report, "found_report": c["found_report"]}, on_log=on_log)
+                for c in raw_candidates
+            ]),
+        )
+
+        scored: List[CandidateMatch] = []
+        for cand, loc_r, time_r in zip(raw_candidates, loc_results, time_results):
+            loc_score = loc_r["data"]["location_score"] if loc_r["ok"] else 30.0
+            loc_exp = loc_r["data"]["explanation"] if loc_r["ok"] else "Location agent failed."
+            time_score = time_r["data"]["time_score"] if time_r["ok"] else 30.0
+            time_exp = time_r["data"]["explanation"] if time_r["ok"] else "Time agent failed."
+
+            vis_cmp = cand["visual_comparison"]
+            breakdown = compute_hybrid_score(
+                visual_score=cand["visual_score"],
+                description_score=cand["description_score"],
+                category_score=cand["category_score"],
+                location_score=loc_score,
+                time_score=time_score,
+                explanations={
+                    "visual": vis_cmp.get("summary", ""),
+                    "description": cand["description_explanation"],
+                    "category": cand["category_explanation"],
+                    "location": loc_exp,
+                    "time": time_exp,
+                },
+            )
+
+            found_pub = to_report_public(cand["found_report"])
+            matching_ev = list(vis_cmp.get("matching_attributes", []))
+            if cand["category_score"] >= 70:
+                matching_ev.append(cand["category_explanation"])
+            if loc_score >= 70:
+                matching_ev.append(loc_exp)
+            if time_score >= 70:
+                matching_ev.append(time_exp)
+
+            conflicting_ev = list(vis_cmp.get("conflicting_attributes", []))
+            if cand["category_score"] == 0:
+                conflicting_ev.append(cand["category_explanation"])
+
+            needs_info = bool(vis_cmp.get("needs_better_image")) or (
+                len(raw_candidates) > 1 and breakdown.final_score < 85.0
+            )
+            scored.append(
+                CandidateMatch(
+                    found_report_id=found_pub.id,
+                    found_report=found_pub,
+                    score_breakdown=breakdown,
+                    visual_comparison=vis_cmp,
+                    matching_evidence=matching_ev,
+                    conflicting_evidence=conflicting_ev,
+                    uncertain_evidence=list(vis_cmp.get("uncertain_attributes", [])),
+                    requires_additional_info=needs_info,
+                )
+            )
+
+        scored.sort(key=lambda c: c.score_breakdown.final_score, reverse=True)
+        return scored
+
+    async def _dispatch_match_notifications(
+        self,
+        inv_id: str,
+        lost_report: Dict[str, Any],
+        scored_candidates: List[CandidateMatch],
+        on_log,
+    ) -> List[Dict[str, Any]]:
+        """Update report status, assess verification readiness, and notify matched parties."""
+        top_candidates = [c.model_dump() for c in scored_candidates if c.score_breakdown.final_score >= 55.0]
+        notifications: List[Dict[str, Any]] = []
+        if top_candidates:
+            best = scored_candidates[0]
+            notifications.extend([
+                {
+                    "user_id": lost_report["reporter_id"],
+                    "title": f"Potential Match Found ({best.score_breakdown.final_score}%)",
+                    "message": (
+                        f"FINDR AI found {len(top_candidates)} candidate(s) for '{lost_report['title']}'. "
+                        f"Top match: '{best.found_report.title}' ({best.score_breakdown.classification})."
+                    ),
+                    "kind": "match",
+                    "investigation_id": inv_id,
+                },
+                {
+                    "user_id": best.found_report.reporter_id,
+                    "title": "Your Found Item Matched a Lost Report",
+                    "message": (
+                        f"A student's lost report ('{lost_report['title']}') matched your found item "
+                        f"'{best.found_report.title}'. Ownership verification may begin shortly."
+                    ),
+                    "kind": "match",
+                    "investigation_id": inv_id,
+                },
+            ])
+            self._db.update_report_status(lost_report["id"], RecoveryStatus.CANDIDATE_FOUND.value)
+        else:
+            self._db.update_report_status(lost_report["id"], RecoveryStatus.REPORTED.value)
+
+        await asyncio.gather(
+            self._verification.execute({"action": "assess_readiness", "candidates": top_candidates}, on_log=on_log),
+            self._notification.execute({"notifications": notifications}, on_log=on_log),
+        )
+        return top_candidates
+
     async def run_investigation(self, lost_report_id: str, actor: Dict[str, Any]) -> InvestigationResponse:
+        """Execute the full multi-agent investigation pipeline for a lost item report."""
         lost_report = self._db.get_report(lost_report_id)
         if not lost_report:
             raise NotFoundError("Lost report not found.")
@@ -107,154 +254,16 @@ class InvestigationOrchestrator:
             )
         )
 
-        # Step 1: Run Investigator Agent (A) and Visual Intelligence Agent (B) concurrently
-        inv_task = self._investigator.execute({"lost_report": lost_report}, on_log=on_log)
-        vis_task = self._visual.execute({"report": lost_report}, on_log=on_log)
-        inv_res, vis_res = await asyncio.gather(inv_task, vis_task)
-
-        ai_error: Optional[str] = None
-        if vis_res["ok"]:
-            lost_visual_attrs = vis_res["data"]["attributes"]
-            ai_error = vis_res["data"].get("ai_error")
-        else:
-            lost_visual_attrs = {
-                "category": lost_report.get("category", "unknown"),
-                "primary_color": "unknown",
-                "secondary_color": "unknown",
-                "brand": "unknown",
-                "visible_features": [],
-                "distinctive_marks": [],
-                "uncertain_attributes": ["visual analysis failed"],
-                "image_quality": "none",
-                "analysis_source": "none",
-            }
-            ai_error = vis_res.get("error")
-
-        # Refresh lost_report after visual attributes stored
+        lost_visual_attrs, ai_error = await self._analyze_lost_item(lost_report, on_log)
         lost_report = self._db.get_report(lost_report_id) or lost_report
 
-        # Step 2: Run Matching Agent (C)
         match_res = await self._matching.execute(
             {"lost_report": lost_report, "lost_visual_attributes": lost_visual_attrs},
             on_log=on_log,
         )
         raw_candidates = match_res["data"]["candidates"] if match_res["ok"] else []
-
-        # Step 3: For each candidate, run Location Agent (D) & Time Agent (E) concurrently
-        scored_candidates: List[CandidateMatch] = []
-        if raw_candidates:
-            loc_tasks = [
-                self._location.execute({"lost_report": lost_report, "found_report": c["found_report"]}, on_log=on_log)
-                for c in raw_candidates
-            ]
-            time_tasks = [
-                self._time.execute({"lost_report": lost_report, "found_report": c["found_report"]}, on_log=on_log)
-                for c in raw_candidates
-            ]
-            loc_results, time_results = await asyncio.gather(
-                asyncio.gather(*loc_tasks),
-                asyncio.gather(*time_tasks),
-            )
-
-            for cand, loc_r, time_r in zip(raw_candidates, loc_results, time_results):
-                loc_score = loc_r["data"]["location_score"] if loc_r["ok"] else 30.0
-                loc_exp = loc_r["data"]["explanation"] if loc_r["ok"] else "Location agent failed."
-                time_score = time_r["data"]["time_score"] if time_r["ok"] else 30.0
-                time_exp = time_r["data"]["explanation"] if time_r["ok"] else "Time agent failed."
-
-                vis_cmp = cand["visual_comparison"]
-                explanations = {
-                    "visual": vis_cmp.get("summary", ""),
-                    "description": cand["description_explanation"],
-                    "category": cand["category_explanation"],
-                    "location": loc_exp,
-                    "time": time_exp,
-                }
-                breakdown = compute_hybrid_score(
-                    visual_score=cand["visual_score"],
-                    description_score=cand["description_score"],
-                    category_score=cand["category_score"],
-                    location_score=loc_score,
-                    time_score=time_score,
-                    explanations=explanations,
-                )
-
-                found_pub = to_report_public(cand["found_report"])
-                matching_ev = list(vis_cmp.get("matching_attributes", []))
-                if cand["category_score"] >= 70:
-                    matching_ev.append(cand["category_explanation"])
-                if loc_score >= 70:
-                    matching_ev.append(loc_exp)
-                if time_score >= 70:
-                    matching_ev.append(time_exp)
-
-                conflicting_ev = list(vis_cmp.get("conflicting_attributes", []))
-                if cand["category_score"] == 0:
-                    conflicting_ev.append(cand["category_explanation"])
-
-                uncertain_ev = list(vis_cmp.get("uncertain_attributes", []))
-                needs_info = bool(vis_cmp.get("needs_better_image")) or (
-                    len(raw_candidates) > 1 and breakdown.final_score < 85.0
-                )
-
-                scored_candidates.append(
-                    CandidateMatch(
-                        found_report_id=found_pub.id,
-                        found_report=found_pub,
-                        score_breakdown=breakdown,
-                        visual_comparison=vis_cmp,
-                        matching_evidence=matching_ev,
-                        conflicting_evidence=conflicting_ev,
-                        uncertain_evidence=uncertain_ev,
-                        requires_additional_info=needs_info,
-                    )
-                )
-
-            scored_candidates.sort(key=lambda c: c.score_breakdown.final_score, reverse=True)
-
-        # Step 4: Verification readiness (Agent F) + Notifications (Agent G) concurrently
-        top_candidates = [c.model_dump() for c in scored_candidates if c.score_breakdown.final_score >= 55.0]
-        notifications_to_send: List[Dict[str, Any]] = []
-        if top_candidates:
-            best = scored_candidates[0]
-            notifications_to_send.append(
-                {
-                    "user_id": lost_report["reporter_id"],
-                    "title": f"Potential Match Found ({best.score_breakdown.final_score}%)",
-                    "message": (
-                        f"FINDR AI found {len(top_candidates)} candidate(s) for '{lost_report['title']}'. "
-                        f"Top match: '{best.found_report.title}' ({best.score_breakdown.classification})."
-                    ),
-                    "kind": "match",
-                    "investigation_id": inv_id,
-                }
-            )
-            notifications_to_send.append(
-                {
-                    "user_id": best.found_report.reporter_id,
-                    "title": "Your Found Item Matched a Lost Report",
-                    "message": (
-                        f"A student's lost report ('{lost_report['title']}') matched your found item "
-                        f"'{best.found_report.title}'. Ownership verification may begin shortly."
-                    ),
-                    "kind": "match",
-                    "investigation_id": inv_id,
-                }
-            )
-            self._db.update_report_status(lost_report_id, RecoveryStatus.CANDIDATE_FOUND.value)
-        else:
-            self._db.update_report_status(lost_report_id, RecoveryStatus.REPORTED.value)
-
-        await asyncio.gather(
-            self._verification.execute(
-                {"action": "assess_readiness", "candidates": top_candidates},
-                on_log=on_log,
-            ),
-            self._notification.execute(
-                {"notifications": notifications_to_send},
-                on_log=on_log,
-            ),
-        )
+        scored_candidates = await self._score_candidates(lost_report, raw_candidates, on_log)
+        top_candidates = await self._dispatch_match_notifications(inv_id, lost_report, scored_candidates, on_log)
 
         ai_mode = "gemini" if (self._gemini.is_available and not ai_error) else "deterministic_fallback"
         summary = (

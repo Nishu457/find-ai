@@ -1,6 +1,7 @@
 """Unified database service supporting Cloud Firestore and local SQLite persistence."""
 
 import json
+import logging
 import sqlite3
 import uuid
 from contextlib import contextmanager
@@ -9,6 +10,9 @@ from threading import Lock
 from typing import Any, Dict, Iterator, List, Optional, Tuple
 
 from app.config import get_settings
+from app.services.db_schema import init_sqlite_schema
+
+logger = logging.getLogger(__name__)
 
 
 def utc_now_iso() -> str:
@@ -35,7 +39,8 @@ class DatabaseService:
 
                 _get_firebase_auth()
                 self._firestore_client = firestore.client()
-            except Exception:
+            except Exception as exc:
+                logger.warning("Firestore initialization failed; falling back to SQLite: %s", exc)
                 self._firestore_client = None
 
         if self._firestore_client is None:
@@ -57,123 +62,7 @@ class DatabaseService:
 
     def _init_sqlite(self) -> None:
         with self._lock, self._conn() as conn:
-            conn.executescript(
-                """
-                CREATE TABLE IF NOT EXISTS users (
-                    id TEXT PRIMARY KEY,
-                    email TEXT UNIQUE NOT NULL,
-                    name TEXT NOT NULL,
-                    role TEXT NOT NULL,
-                    campus_id TEXT,
-                    password_hash TEXT NOT NULL,
-                    created_at TEXT NOT NULL
-                );
-                CREATE TABLE IF NOT EXISTS reports (
-                    id TEXT PRIMARY KEY,
-                    report_type TEXT NOT NULL,
-                    reporter_id TEXT NOT NULL,
-                    reporter_name TEXT NOT NULL,
-                    title TEXT NOT NULL,
-                    category TEXT NOT NULL,
-                    description TEXT NOT NULL,
-                    location_name TEXT NOT NULL,
-                    campus_zone TEXT,
-                    latitude REAL,
-                    longitude REAL,
-                    occurred_at TEXT NOT NULL,
-                    image_id TEXT,
-                    image_url TEXT,
-                    visual_attributes_json TEXT,
-                    private_evidence_json TEXT,
-                    status TEXT NOT NULL,
-                    created_at TEXT NOT NULL
-                );
-                CREATE INDEX IF NOT EXISTS idx_reports_type_status ON reports(report_type, status);
-                CREATE INDEX IF NOT EXISTS idx_reports_reporter ON reports(reporter_id);
-
-                CREATE TABLE IF NOT EXISTS image_cache (
-                    image_hash TEXT PRIMARY KEY,
-                    attributes_json TEXT NOT NULL,
-                    created_at TEXT NOT NULL
-                );
-
-                CREATE TABLE IF NOT EXISTS investigations (
-                    id TEXT PRIMARY KEY,
-                    lost_report_id TEXT NOT NULL,
-                    status TEXT NOT NULL,
-                    ai_mode TEXT NOT NULL,
-                    ai_error TEXT,
-                    candidates_json TEXT NOT NULL,
-                    agent_logs_json TEXT NOT NULL,
-                    summary TEXT NOT NULL,
-                    created_at TEXT NOT NULL,
-                    updated_at TEXT NOT NULL
-                );
-                CREATE INDEX IF NOT EXISTS idx_inv_lost ON investigations(lost_report_id);
-
-                CREATE TABLE IF NOT EXISTS verification_sessions (
-                    id TEXT PRIMARY KEY,
-                    investigation_id TEXT NOT NULL,
-                    found_report_id TEXT NOT NULL,
-                    claimant_id TEXT NOT NULL,
-                    questions_json TEXT NOT NULL,
-                    expected_answers_json TEXT NOT NULL,
-                    attempts_used INTEGER NOT NULL DEFAULT 0,
-                    max_attempts INTEGER NOT NULL DEFAULT 3,
-                    status TEXT NOT NULL,
-                    expires_at TEXT NOT NULL,
-                    created_at TEXT NOT NULL
-                );
-
-                CREATE TABLE IF NOT EXISTS notifications (
-                    id TEXT PRIMARY KEY,
-                    user_id TEXT NOT NULL,
-                    title TEXT NOT NULL,
-                    message TEXT NOT NULL,
-                    kind TEXT NOT NULL,
-                    investigation_id TEXT,
-                    is_read INTEGER NOT NULL DEFAULT 0,
-                    created_at TEXT NOT NULL
-                );
-                CREATE INDEX IF NOT EXISTS idx_notif_user ON notifications(user_id, is_read);
-
-                CREATE TABLE IF NOT EXISTS recovery_records (
-                    id TEXT PRIMARY KEY,
-                    investigation_id TEXT NOT NULL,
-                    lost_report_id TEXT NOT NULL,
-                    found_report_id TEXT NOT NULL,
-                    claimant_id TEXT NOT NULL,
-                    status TEXT NOT NULL,
-                    handover_location TEXT NOT NULL,
-                    admin_id TEXT,
-                    admin_notes TEXT,
-                    verification_status TEXT NOT NULL,
-                    created_at TEXT NOT NULL,
-                    updated_at TEXT NOT NULL,
-                    recovered_at TEXT
-                );
-
-                CREATE TABLE IF NOT EXISTS audit_logs (
-                    id TEXT PRIMARY KEY,
-                    actor_id TEXT NOT NULL,
-                    actor_role TEXT NOT NULL,
-                    action TEXT NOT NULL,
-                    target_type TEXT NOT NULL,
-                    target_id TEXT NOT NULL,
-                    details_json TEXT NOT NULL,
-                    created_at TEXT NOT NULL
-                );
-
-                CREATE TABLE IF NOT EXISTS campus_locations (
-                    id TEXT PRIMARY KEY,
-                    name TEXT NOT NULL,
-                    zone TEXT NOT NULL,
-                    latitude REAL NOT NULL,
-                    longitude REAL NOT NULL,
-                    handover_desk INTEGER NOT NULL DEFAULT 0
-                );
-                """
-            )
+            init_sqlite_schema(conn)
 
     # --- Generic helpers for Firestore vs SQLite ---
     def _fs_set(self, collection: str, doc_id: str, data: Dict[str, Any]) -> None:
@@ -353,6 +242,28 @@ class DatabaseService:
                 (image_hash, json.dumps(attributes), utc_now_iso()),
             )
 
+    # --- Persistent Image Blobs ---
+    def save_image_blob(self, image_id: str, data_b64: str, content_type: str = "image/jpeg") -> None:
+        """Persist compact base64 image bytes across restarts (Firestore or SQLite)."""
+        now = utc_now_iso()
+        if self._firestore_client:
+            self._fs_set("image_blobs", image_id, {"data_b64": data_b64, "content_type": content_type, "created_at": now})
+            return
+        with self._lock, self._conn() as conn:
+            conn.execute(
+                "INSERT OR REPLACE INTO image_blobs (image_id, data_b64, content_type, created_at) VALUES (?, ?, ?, ?)",
+                (image_id, data_b64, content_type, now),
+            )
+
+    def get_image_blob(self, image_id: str) -> Optional[str]:
+        """Retrieve base64-encoded image bytes by image_id if persisted."""
+        if self._firestore_client:
+            doc = self._fs_get("image_blobs", image_id)
+            return doc.get("data_b64") if doc else None
+        with self._conn() as conn:
+            row = conn.execute("SELECT data_b64 FROM image_blobs WHERE image_id = ?", (image_id,)).fetchone()
+            return row["data_b64"] if row else None
+
     # --- Investigations ---
     def save_investigation(self, inv: Dict[str, Any]) -> Dict[str, Any]:
         if self._firestore_client:
@@ -523,9 +434,9 @@ class DatabaseService:
             conn.execute(
                 """INSERT OR REPLACE INTO recovery_records (
                     id, investigation_id, lost_report_id, found_report_id, claimant_id,
-                    status, handover_location, admin_id, admin_notes, verification_status,
+                    status, handover_location, handover_code, admin_id, admin_notes, verification_status,
                     created_at, updated_at, recovered_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                 (
                     rec["id"],
                     rec["investigation_id"],
@@ -534,6 +445,7 @@ class DatabaseService:
                     rec["claimant_id"],
                     rec["status"],
                     rec["handover_location"],
+                    rec.get("handover_code"),
                     rec.get("admin_id"),
                     rec.get("admin_notes"),
                     rec["verification_status"],
