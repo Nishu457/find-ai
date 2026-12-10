@@ -143,16 +143,22 @@ export const MatchDiscoveryPage: React.FC = () => {
                 </p>
               </div>
               <form onSubmit={handleSearch} className="flex flex-wrap gap-2">
+                <label htmlFor="found-search-q" className="sr-only">
+                  Search found items
+                </label>
                 <input
+                  id="found-search-q"
                   type="search"
-                  aria-label="Search found items"
                   placeholder="Search keyword or location..."
                   value={query}
                   onChange={(e) => setQuery(e.target.value)}
                   className="input-field w-48 py-1.5 text-xs"
                 />
+                <label htmlFor="found-search-cat" className="sr-only">
+                  Filter by category
+                </label>
                 <select
-                  aria-label="Filter by category"
+                  id="found-search-cat"
                   value={category}
                   onChange={(e) => setCategory(e.target.value)}
                   className="input-field w-36 py-1.5 text-xs"

@@ -1,11 +1,11 @@
 import React, { useEffect, useState } from 'react';
-import { MapPin, Shield } from 'lucide-react';
+import { Shield } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { Bar, BarChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { api } from '../api/client';
+import { AdminAuditLocationsPanel } from '../components/AdminAuditLocationsPanel';
 import { AlertBanner } from '../components/AlertBanner';
 import { RecoveryQueuePanel } from '../components/RecoveryQueuePanel';
-import { StatusBadge } from '../components/StatusBadge';
 import type { Investigation, RecoveryRecord, Report } from '../types';
 
 interface AdminOverview {
@@ -29,8 +29,6 @@ export const AdminDashboardPage: React.FC = () => {
     { id: string; actor_id: string; actor_role: string; action: string; target_id: string; created_at: string }[]
   >([]);
   const [locations, setLocations] = useState<{ id: string; name: string; zone: string; handover_desk: boolean }[]>([]);
-  const [locName, setLocName] = useState('');
-  const [locZone, setLocZone] = useState('');
   const [error, setError] = useState('');
 
   const loadAll = async () => {
@@ -84,18 +82,14 @@ export const AdminDashboardPage: React.FC = () => {
     }
   };
 
-  const handleAddLocation = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!locName.trim() || !locZone.trim()) return;
+  const handleAddLocation = async (name: string, zone: string) => {
     await api.post('/api/admin/locations', {
-      name: locName,
-      zone: locZone,
+      name,
+      zone,
       latitude: 12.9716,
       longitude: 77.5946,
       handover_desk: true,
     });
-    setLocName('');
-    setLocZone('');
     await loadAll();
   };
 
@@ -154,9 +148,7 @@ export const AdminDashboardPage: React.FC = () => {
               <BarChart data={chartData}>
                 <XAxis dataKey="name" stroke="#94a3b8" fontSize={11} />
                 <YAxis stroke="#94a3b8" fontSize={11} allowDecimals={false} />
-                <Tooltip
-                  contentStyle={{ backgroundColor: '#0B0F14', borderColor: '#0B1A5C', color: '#FFFFFF' }}
-                />
+                <Tooltip contentStyle={{ backgroundColor: '#0B0F14', borderColor: '#0B1A5C', color: '#FFFFFF' }} />
                 <Bar dataKey="count" fill="#2F5BFF" radius={[6, 6, 0, 0]} />
               </BarChart>
             </ResponsiveContainer>
@@ -185,72 +177,13 @@ export const AdminDashboardPage: React.FC = () => {
         </div>
       </section>
 
-      <div className="grid gap-6 md:grid-cols-2">
-        <section className="glass-card p-5 space-y-3">
-          <h2 className="text-base font-bold text-white">Lost &amp; Found Inventory</h2>
-          <p className="text-xs text-slate-400">
-            Lost: {lostReports.length} | Found: {foundReports.length}
-          </p>
-          <div className="max-h-56 overflow-y-auto space-y-2 text-xs">
-            {[...lostReports, ...foundReports].map((r) => (
-              <div key={r.id} className="flex items-center justify-between border-b border-slate-800/70 pb-1.5">
-                <span className="text-slate-200">
-                  [{r.report_type.toUpperCase()}] {r.title}
-                </span>
-                <StatusBadge status={r.status} />
-              </div>
-            ))}
-          </div>
-        </section>
-
-        <section className="glass-card p-5 space-y-3">
-          <h2 className="text-base font-bold text-white flex items-center gap-2">
-            <MapPin className="h-4 w-4 text-electric-400" aria-hidden="true" />
-            Campus Locations &amp; Handover Desks
-          </h2>
-          <form onSubmit={handleAddLocation} className="flex gap-2">
-            <input
-              type="text"
-              placeholder="Location name"
-              value={locName}
-              onChange={(e) => setLocName(e.target.value)}
-              className="input-field text-xs"
-            />
-            <input
-              type="text"
-              placeholder="Zone"
-              value={locZone}
-              onChange={(e) => setLocZone(e.target.value)}
-              className="input-field text-xs"
-            />
-            <button type="submit" className="btn-secondary text-xs shrink-0">
-              Add
-            </button>
-          </form>
-          <ul className="space-y-1.5 text-xs text-slate-300">
-            {locations.map((l) => (
-              <li key={l.id} className="flex justify-between border-b border-slate-800/60 pb-1">
-                <span>{l.name} ({l.zone})</span>
-                {l.handover_desk && <span className="text-emerald-400">Handover Desk</span>}
-              </li>
-            ))}
-          </ul>
-        </section>
-      </div>
-
-      <section className="glass-card p-5 space-y-3">
-        <h2 className="text-base font-bold text-white">Security Audit Trail</h2>
-        <div className="max-h-60 overflow-y-auto space-y-1.5 text-xs">
-          {auditLogs.map((a) => (
-            <div key={a.id} className="flex flex-wrap justify-between gap-2 border-b border-slate-800/60 pb-1.5 text-slate-300">
-              <span>
-                <strong className="text-electric-400">{a.action}</strong> by {a.actor_id} ({a.actor_role}) → {a.target_id}
-              </span>
-              <span className="text-slate-500">{new Date(a.created_at).toLocaleString()}</span>
-            </div>
-          ))}
-        </div>
-      </section>
+      <AdminAuditLocationsPanel
+        lostReports={lostReports}
+        foundReports={foundReports}
+        locations={locations}
+        auditLogs={auditLogs}
+        onAddLocation={handleAddLocation}
+      />
     </main>
   );
 };

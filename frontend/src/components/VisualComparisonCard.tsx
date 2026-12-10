@@ -30,7 +30,7 @@ export const VisualComparisonCard: React.FC<{
                   className="h-full w-full object-contain transition-transform duration-300 hover:scale-[1.03]"
                 />
               ) : (
-                <div className="flex flex-col items-center gap-2 text-slate-500 p-6 text-center">
+                <div className="flex flex-col items-center gap-2 text-slate-400 p-6 text-center">
                   <ImageOff className="h-8 w-8" aria-hidden="true" />
                   <span className="text-xs">
                     {item.image_url ? 'Image unavailable — compared via extracted AI attributes' : 'No image uploaded — compared via extracted attributes'}

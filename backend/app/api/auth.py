@@ -115,8 +115,10 @@ def google_signin(
             google_requests.Request(),
             client_id,
         )
-    except Exception as exc:
+    except (ValueError, KeyError) as exc:
         raise UnauthorizedError("Invalid or expired Google credential token.") from exc
+    except Exception as exc:
+        raise UnauthorizedError("Unable to verify Google credential token.") from exc
 
     if not idinfo.get("email_verified") or not idinfo.get("email"):
         raise UnauthorizedError("Google account email must be verified.")

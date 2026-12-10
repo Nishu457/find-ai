@@ -1,6 +1,7 @@
 """Authentication, RBAC, password hashing, input sanitization, and prompt-injection guards."""
 
 import html
+import logging
 import re
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, Optional
@@ -11,6 +12,8 @@ from fastapi import Depends, Header, Request
 
 from app.config import get_settings
 from app.core.exceptions import ForbiddenError, UnauthorizedError
+
+logger = logging.getLogger(__name__)
 
 # Patterns commonly used in prompt injection attempts
 _PROMPT_INJECTION_PATTERNS = [
@@ -52,9 +55,11 @@ def hash_password(password: str) -> str:
 
 
 def verify_password(password: str, hashed: str) -> bool:
+    if not hashed:
+        return False
     try:
         return bcrypt.checkpw(password.encode("utf-8"), hashed.encode("utf-8"))
-    except Exception:
+    except (ValueError, TypeError):
         return False
 
 
@@ -102,9 +107,8 @@ def decode_token(token: str) -> Dict[str, Any]:
                 "name": decoded.get("name", decoded.get("email", "User")),
                 "auth_provider": "firebase",
             }
-        except Exception:
-            # Fall through to local JWT verification for dual/admin/demo tokens if needed
-            pass
+        except Exception as exc:
+            logger.debug("Firebase ID token verification skipped, trying local JWT: %s", exc)
 
     try:
         decoded = jwt.decode(

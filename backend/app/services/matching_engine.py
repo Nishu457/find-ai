@@ -88,7 +88,7 @@ def compute_time_score(lost_iso: str, found_iso: str) -> Tuple[float, str]:
     try:
         t_lost = datetime.fromisoformat(lost_iso.replace("Z", "+00:00"))
         t_found = datetime.fromisoformat(found_iso.replace("Z", "+00:00"))
-    except Exception:
+    except ValueError:
         return 30.0, "Timestamp format could not be parsed cleanly."
 
     diff_hours = (t_found - t_lost).total_seconds() / 3600.0

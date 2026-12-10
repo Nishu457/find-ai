@@ -41,7 +41,7 @@ export const NotificationsPage: React.FC = () => {
                   )}
                 </div>
                 <p className="text-xs text-slate-300">{n.message}</p>
-                <p className="text-[11px] text-slate-500">
+                <p className="text-[11px] text-slate-400">
                   {new Date(n.created_at).toLocaleString()}
                 </p>
               </div>
